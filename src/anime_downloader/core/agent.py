@@ -21,6 +21,7 @@ from difflib import SequenceMatcher
 from collections import defaultdict
 
 from anime_downloader.config import DEFAULT_DOWNLOADS_DIR, MEMORY_FILE
+from anime_downloader.core.security import ensure_safe_path, sanitize_filename_strict
 
 
 # =============================================================================
@@ -460,11 +461,17 @@ class AnimeOrganizerAgent:
         self.save_memory()
 
     def save_memory(self):
+        tmp_path = f"{self.memory_path}.tmp"
         try:
-            with open(self.memory_path, "w", encoding="utf-8") as f:
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(self.memory, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, self.memory_path)
         except Exception:
-            pass
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
 
     def learn_sample(self, title_and_type, label):
         """Entrena al agente con un nuevo ejemplo confirmado y lo guarda en memoria."""
@@ -763,22 +770,28 @@ class AnimeOrganizerAgent:
 
     def resolve_franchise_directory(self, raw_title, dest_dir, genre_hint=None, separate_by_genre=True):
         """
-        Devuelve la ruta de carpeta donde debe guardarse una franquicia:
+        Devuelve la ruta de carpeta segura donde debe guardarse una franquicia:
+        - Sanitiza contra traversal, Unicode RLO y nombres reservados de Windows.
+        - Valida que la carpeta resultante quede estrictamente confinada dentro de `dest_dir`.
         - Si ya existe en otro género, reutiliza esa carpeta para NO duplicar el anime.
-        - Si es nuevo y `separate_by_genre=True`, crea `[dest_dir]/[Género]/[Franquicia]`.
         """
         exists, canonical_name, existing_path, _ = self.find_existing_franchise_location(raw_title, dest_dir)
-        safe_franchise = re.sub(r'[\\/*?:"<>|]', "", canonical_name).strip()
+        safe_franchise = sanitize_filename_strict(canonical_name, fallback="Anime")
 
         if exists and existing_path:
-            return existing_path, canonical_name, os.path.basename(os.path.dirname(existing_path))
+            safe_existing = ensure_safe_path(dest_dir, existing_path)
+            return safe_existing, canonical_name, os.path.basename(os.path.dirname(safe_existing))
 
-        genre_folder = self.detect_franchise_genre(canonical_name, hint_genre=genre_hint)
+        genre_folder = sanitize_filename_strict(
+            self.detect_franchise_genre(canonical_name, hint_genre=genre_hint),
+            fallback="Anime General",
+        )
         if separate_by_genre:
-            target_path = os.path.join(dest_dir, genre_folder, safe_franchise)
+            candidate_path = os.path.join(dest_dir, genre_folder, safe_franchise)
         else:
-            target_path = os.path.join(dest_dir, safe_franchise)
+            candidate_path = os.path.join(dest_dir, safe_franchise)
 
+        target_path = ensure_safe_path(dest_dir, candidate_path)
         os.makedirs(target_path, exist_ok=True)
         return target_path, canonical_name, genre_folder
 

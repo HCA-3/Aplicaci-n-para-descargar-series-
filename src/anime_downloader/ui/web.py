@@ -17,10 +17,20 @@ from flask import Flask, render_template_string, request, jsonify, Response
 
 from anime_downloader.config import ANIME_GENRES, DEFAULT_DOWNLOADS_DIR
 from anime_downloader.core.downloader import download_file, sanitize_filename
+from anime_downloader.core.security import SecurityError, validate_safe_directory
 from anime_downloader.providers.service import UnifiedAnimeService, classify_anime_subfolder
 
 app = Flask(__name__)
 service = UnifiedAnimeService()
+
+
+@app.after_request
+def apply_security_headers(response):
+    """Aplica cabeceras de seguridad HTTP defensivas en la interfaz web local."""
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 # Estado global
 app_state = {
@@ -365,7 +375,17 @@ HTML_TEMPLATE = """
             items.forEach((item) => {
                 const btn = document.createElement('button');
                 btn.className = 'w-full text-left p-2.5 rounded-lg bg-[#181825] hover:bg-[#252538] transition flex items-center justify-between text-xs border border-[#313244] hover:border-[#89b4fa]';
-                btn.innerHTML = `<span><strong class="text-[#89b4fa]">[${item.source}]</strong> ${item.title}</span><span class="text-[#a6e3a1] font-semibold">Elegir →</span>`;
+                const leftSpan = document.createElement('span');
+                const srcStrong = document.createElement('strong');
+                srcStrong.className = 'text-[#89b4fa]';
+                srcStrong.textContent = '[' + (item.source || 'Web') + '] ';
+                leftSpan.appendChild(srcStrong);
+                leftSpan.appendChild(document.createTextNode(item.title || ''));
+                const rightSpan = document.createElement('span');
+                rightSpan.className = 'text-[#a6e3a1] font-semibold';
+                rightSpan.textContent = 'Elegir →';
+                btn.appendChild(leftSpan);
+                btn.appendChild(rightSpan);
                 btn.onclick = () => selectAnime(item);
                 resDiv.appendChild(btn);
             });
@@ -469,8 +489,13 @@ def set_folder():
     data = request.json or {}
     folder = data.get('folder', '').strip()
     if folder:
-        os.makedirs(folder, exist_ok=True)
-        app_state['destination_dir'] = os.path.abspath(folder)
+        try:
+            safe_dir = validate_safe_directory(folder)
+        except SecurityError as exc:
+            add_log(f"🛡️ [Seguridad] {exc}")
+            return jsonify({'success': False, 'message': str(exc)}), 400
+        os.makedirs(safe_dir, exist_ok=True)
+        app_state['destination_dir'] = safe_dir
         add_log(f"📁 Carpeta de destino actualizada a: {app_state['destination_dir']}")
         return jsonify({'success': True, 'folder': app_state['destination_dir']})
     return jsonify({'success': False, 'message': 'Ruta vacía'})
@@ -544,7 +569,9 @@ def _download_episodes_worker(f_item, episodes, target_folder):
         ok = download_file(
             direct_url, dest_file, custom_headers=req_headers,
             progress=WebProgress(), task_id=1,
-            should_stop=lambda: app_state['stop_requested']
+            should_stop=lambda: app_state['stop_requested'],
+            base_dir=app_state['destination_dir'],
+            security_callback=add_log
         )
         if ok:
             add_log(f"   ✔ Guardado: {filename}")

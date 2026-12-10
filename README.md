@@ -20,6 +20,13 @@ Aplicación de escritorio en Python con **Agente IA Organizador** para descargar
   - Inventario automático al iniciar, descarga de portadas (`cover.jpg`), reproducción directa y seguimiento de capítulos vistos.
 - 🌐 **Multi-Proveedor con Failover**:
   - Combina **JKAnime**, **TioAnime** y **AnimeFLV** con extractores directos (*Mediafire, YourUpload, Mp4upload, Streamtape, Servidor Directo*) y respaldo `yt-dlp`.
+- 🛡️ **Seguridad de Descargas (AppSec)**:
+  - **Anti-SSRF y Redirecciones Seguras**: Validación estricta de esquemas (`http`/`https`) y resolución DNS en cada salto HTTP bloqueando `localhost`, metadatos e IPs privadas/LAN.
+  - **Verificación TLS Estricta**: Certificados validados tanto en descargas HTTP (`verify=True`) como en `yt-dlp` (`nocheckcertificate=False`, `ignoreconfig=True`, `noplaylist=True`).
+  - **Inspección de Magic Bytes y Anti-Malware**: Bloquea ejecutables (`.exe`/PE, ELF, Mach-O, MSI), scripts, HTML, ZIP y PDF disfrazados de `.mp4` o `cover.jpg` desde el primer bloque descargado.
+  - **Confinamiento de Rutas (Anti Path Traversal)**: Bloquea `..`, enlaces simbólicos, spoofing Unicode (RLO `U+202E`), nombres reservados de Windows y carpetas críticas del sistema.
+  - **Protección contra Agotamiento de Disco**: Cuota máxima de archivo (4 GB video / 5 MB portada) y reserva mínima de espacio libre en disco.
+  - **Interfaz Web Protegida**: Renderizado DOM seguro contra XSS y cabeceras HTTP defensivas (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
 
 ---
 
@@ -45,7 +52,8 @@ anime/
 │       ├── core/                        # Capa de Dominio y Negocio
 │       │   ├── __init__.py
 │       │   ├── agent.py                 # Agente IA (Naive Bayes, organizador, anti-duplicados)
-│       │   └── downloader.py            # Motor HTTP/yt-dlp, integridad MP4, velocidad y ETA
+│       │   ├── downloader.py            # Motor HTTP/yt-dlp, integridad MP4, velocidad y ETA
+│       │   └── security.py              # Controles AppSec (anti-SSRF, path guard, magic bytes, TLS)
 │       ├── providers/                   # Capa de Adaptadores de Proveedores Externos
 │       │   ├── __init__.py
 │       │   ├── extractors.py            # Extractores directos de servidores de video

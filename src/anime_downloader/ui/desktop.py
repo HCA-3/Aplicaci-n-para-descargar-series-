@@ -30,6 +30,7 @@ from anime_downloader.core.downloader import (
     sanitize_filename,
     verify_mp4_integrity,
 )
+from anime_downloader.core.security import SecurityError, validate_safe_directory
 from anime_downloader.providers.service import UnifiedAnimeService
 
 
@@ -1291,7 +1292,13 @@ class AnimeDownloaderApp:
             title="Selecciona la carpeta donde guardar los animes"
         )
         if selected:
-            self.destination_dir = os.path.abspath(selected)
+            try:
+                safe_dir = validate_safe_directory(selected)
+            except SecurityError as exc:
+                messagebox.showerror("🛡️ Carpeta no permitida", str(exc))
+                self.log(f"🛡️ [Seguridad] {exc}")
+                return
+            self.destination_dir = safe_dir
             self.folder_var.set(self.destination_dir)
             self._save_current_settings()
             self.log(f"📁 Carpeta de destino actualizada y guardada: {self.destination_dir}")
@@ -1310,7 +1317,7 @@ class AnimeDownloaderApp:
         tag = None
         if any(k in message for k in ["✔", "🎉", "✨"]):
             tag = "success"
-        elif any(k in message for k in ["✗", "Error"]):
+        elif any(k in message for k in ["✗", "Error", "🛡️"]):
             tag = "error"
         elif any(k in message for k in ["⚠️", "⏹", "Omitiendo", "💡", "🗑"]):
             tag = "warn"
@@ -1495,10 +1502,14 @@ class AnimeDownloaderApp:
         except ValueError:
             count = 3
 
-        dest_dir = self.folder_var.get().strip()
-        if not dest_dir:
-            dest_dir = os.path.abspath("descargas")
+        dest_dir = self.folder_var.get().strip() or str(DEFAULT_DOWNLOADS_DIR)
+        try:
+            dest_dir = validate_safe_directory(dest_dir)
             self.folder_var.set(dest_dir)
+        except SecurityError as exc:
+            messagebox.showerror("🛡️ Carpeta no permitida", str(exc))
+            self.log(f"🛡️ [Seguridad] {exc}")
+            return
 
         os.makedirs(dest_dir, exist_ok=True)
 
@@ -1725,7 +1736,14 @@ class AnimeDownloaderApp:
                     messagebox.showerror("Error", "Opción no reconocida. Usa 'Todos', 'Ultimo', '1' o '1-12'.")
                     return
 
-        dest_dir = self.folder_var.get().strip() or os.path.abspath("descargas")
+        dest_dir = self.folder_var.get().strip() or str(DEFAULT_DOWNLOADS_DIR)
+        try:
+            dest_dir = validate_safe_directory(dest_dir)
+            self.folder_var.set(dest_dir)
+        except SecurityError as exc:
+            messagebox.showerror("🛡️ Carpeta no permitida", str(exc))
+            self.log(f"🛡️ [Seguridad] {exc}")
+            return
         os.makedirs(dest_dir, exist_ok=True)
 
         self.download_session_id += 1
@@ -1889,9 +1907,11 @@ class AnimeDownloaderApp:
                             )
 
                 handler = ProgressHandler(self, task_key, server_name, session_id)
+                base_root = self.folder_var.get().strip() or self.destination_dir
                 ok = download_file(
                     direct_url, dest_file, custom_headers=req_headers,
-                    progress=handler, task_id=1, should_stop=is_cancelled
+                    progress=handler, task_id=1, should_stop=is_cancelled,
+                    base_dir=base_root, security_callback=self.log
                 )
 
                 if is_cancelled():
