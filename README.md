@@ -44,6 +44,10 @@ anime/
 ├── pyproject.toml                       # Metadatos del proyecto y scripts de entrada
 ├── requirements.txt                     # Dependencias Python
 ├── README.md                            # Documentación principal
+├── documentacion/                       # Documentación técnica oficial en PDF (@HCA-3)
+│   ├── Documentacion_Series_Anime_Downloader_Pro_HCA-3.pdf
+│   ├── generar_pdf.py                   # Generador reproducible del manual PDF
+│   └── README.md
 ├── .gitignore
 ├── scripts/                             # Lanzadores rápidos para Windows
 │   ├── iniciar_gui.bat                  # Inicia la app de escritorio
