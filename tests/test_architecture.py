@@ -1,0 +1,106 @@
+"""
+Pruebas unitarias de arquitectura, dominio (Agente IA y Descargador) y proveedores.
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# Asegurar que src/ esté disponible en sys.path
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from anime_downloader.config import ANIME_GENRES, MEMORY_FILE, PROJECT_ROOT as CFG_ROOT
+from anime_downloader.core.agent import AnimeOrganizerAgent
+from anime_downloader.core.downloader import format_eta, sanitize_filename, verify_mp4_integrity
+from anime_downloader.providers.service import UnifiedAnimeService, classify_anime_subfolder
+
+
+class TestArchitectureAndCore(unittest.TestCase):
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.mem_file = os.path.join(self.tmp_dir.name, "test_memory.json")
+        self.agent = AnimeOrganizerAgent(memory_path=self.mem_file)
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
+
+    def test_config_paths_and_genres(self):
+        self.assertEqual(CFG_ROOT, PROJECT_ROOT)
+        self.assertEqual(MEMORY_FILE.parent, PROJECT_ROOT)
+        self.assertIn("Acción", ANIME_GENRES)
+        self.assertGreaterEqual(len(ANIME_GENRES), 35)
+
+    def test_agent_canonical_franchise_aliases(self):
+        self.assertEqual(
+            self.agent.extract_canonical_franchise("Attack on Titan: The Final Season Part 2"),
+            "Shingeki no Kyojin",
+        )
+        self.assertEqual(
+            self.agent.extract_canonical_franchise("Demon Slayer: Mugen Train Movie"),
+            "Kimetsu no Yaiba",
+        )
+        self.assertEqual(
+            self.agent.extract_canonical_franchise("Overlord III"),
+            "Overlord",
+        )
+
+    def test_agent_subfolder_classification(self):
+        self.assertEqual(self.agent.classify_subfolder("Overlord III", "TV"), "Temporada 3")
+        self.assertEqual(self.agent.classify_subfolder("Kimetsu no Yaiba Movie", "Película"), "Películas")
+        self.assertEqual(self.agent.classify_subfolder("Shingeki no Kyojin OVA", "OVA"), "OVAs")
+        self.assertEqual(classify_anime_subfolder("Solo Leveling Season 2"), "Temporada 2")
+
+    def test_downloader_utilities_and_mp4_integrity(self):
+        self.assertEqual(sanitize_filename('Anime: Cap 01? "Sub"*'), "Anime Cap 01 Sub")
+        self.assertEqual(format_eta(75), "01m 15s")
+        self.assertEqual(format_eta(42), "42s")
+
+        # Un archivo HTML disfrazado de .mp4 debe ser rechazado
+        fake_mp4 = os.path.join(self.tmp_dir.name, "fake.mp4")
+        with open(fake_mp4, "wb") as f:
+            f.write(b"<!DOCTYPE html><html><body>Error 404</body></html>" + b"0" * (600 * 1024))
+        self.assertFalse(verify_mp4_integrity(fake_mp4))
+
+        # Un archivo binario con cabecera ISO Base Media (ftyp) y >512 KB debe ser válido
+        valid_mp4 = os.path.join(self.tmp_dir.name, "valid.mp4")
+        with open(valid_mp4, "wb") as f:
+            f.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * (600 * 1024))
+        self.assertTrue(verify_mp4_integrity(valid_mp4))
+
+    def test_agent_genre_directory_and_no_duplicates(self):
+        dest = os.path.join(self.tmp_dir.name, "downloads")
+        f_dir, canon, genre = self.agent.resolve_franchise_directory("Overlord", dest, genre_hint="Acción")
+        self.assertEqual(canon, "Overlord")
+        self.assertEqual(genre, "Acción")
+        self.assertTrue(os.path.isdir(f_dir))
+
+        # Crear un episodio válido dentro de Acción/Overlord/Temporada 1
+        t1_dir = os.path.join(f_dir, "Temporada 1")
+        os.makedirs(t1_dir, exist_ok=True)
+        ep1_path = os.path.join(t1_dir, "Overlord - Cap 01 [Sub Español].mp4")
+        with open(ep1_path, "wb") as f:
+            f.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * (1100 * 1024))
+
+        # Si luego buscamos Overlord bajo otro género (Fantasía), debe detectar que ya existe y reutilizar su carpeta
+        exists, found_name, ep_count = self.agent.is_anime_already_downloaded("Overlord II", dest)
+        self.assertTrue(exists)
+        self.assertEqual(found_name, "Overlord")
+        self.assertEqual(ep_count, 1)
+
+        f_dir2, _, _ = self.agent.resolve_franchise_directory("Overlord II", dest, genre_hint="Fantasía")
+        self.assertEqual(os.path.normcase(f_dir2), os.path.normcase(f_dir))
+
+    def test_unified_service_instantiation(self):
+        service = UnifiedAnimeService(agent=self.agent)
+        self.assertIsNotNone(service.jk)
+        self.assertIsNotNone(service.tio)
+        self.assertIsNotNone(service.flv)
+
+
+if __name__ == "__main__":
+    unittest.main()

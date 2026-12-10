@@ -15,15 +15,16 @@ import threading
 import webbrowser
 from flask import Flask, render_template_string, request, jsonify, Response
 
-from scrapers import UnifiedAnimeService, ANIME_GENRES, classify_anime_subfolder
-from downloader import download_file, sanitize_filename
+from anime_downloader.config import ANIME_GENRES, DEFAULT_DOWNLOADS_DIR
+from anime_downloader.core.downloader import download_file, sanitize_filename
+from anime_downloader.providers.service import UnifiedAnimeService, classify_anime_subfolder
 
 app = Flask(__name__)
 service = UnifiedAnimeService()
 
 # Estado global
 app_state = {
-    'destination_dir': os.path.abspath("descargas"),
+    'destination_dir': str(DEFAULT_DOWNLOADS_DIR),
     'is_downloading': False,
     'stop_requested': False,
     'current_anime': '',

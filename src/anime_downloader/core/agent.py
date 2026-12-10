@@ -20,6 +20,8 @@ import hashlib
 from difflib import SequenceMatcher
 from collections import defaultdict
 
+from anime_downloader.config import DEFAULT_DOWNLOADS_DIR, MEMORY_FILE
+
 
 # =============================================================================
 # CONOCIMIENTO BASE PRE-ENTRENADO DEL AGENTE (FRANQUICIAS Y CORPUS DE ENTRENAMIENTO)
@@ -370,8 +372,7 @@ class AnimeOrganizerAgent:
     """
 
     def __init__(self, memory_path=None):
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        self.memory_path = memory_path or os.path.join(base_dir, "agent_memory.json")
+        self.memory_path = str(memory_path or MEMORY_FILE)
 
         # 1. Inicializar y entrenar el modelo clasificador
         self.classifier = NaiveBayesAnimeClassifier()
@@ -381,7 +382,7 @@ class AnimeOrganizerAgent:
         self.memory = {
             "version": 2,
             "user_config": {
-                "destination_dir": os.path.abspath("descargas"),
+                "destination_dir": str(DEFAULT_DOWNLOADS_DIR),
                 "parallel_downloads": 2,
                 "all_seasons": True,
                 "include_movies": True,
@@ -429,7 +430,7 @@ class AnimeOrganizerAgent:
 
     def get_user_config(self):
         return self.memory.setdefault("user_config", {
-            "destination_dir": os.path.abspath("descargas"),
+            "destination_dir": str(DEFAULT_DOWNLOADS_DIR),
             "parallel_downloads": 2,
             "all_seasons": True,
             "include_movies": True,
@@ -798,7 +799,7 @@ class AnimeOrganizerAgent:
             return None
 
         try:
-            from downloader import verify_mp4_integrity
+            from anime_downloader.core.downloader import verify_mp4_integrity
         except Exception:
             verify_mp4_integrity = lambda p: os.path.getsize(p) > 1024 * 1024
 
@@ -911,7 +912,7 @@ class AnimeOrganizerAgent:
 
             # 0. Verificar integridad del archivo MP4 (detectar videos corruptos o páginas HTML de error)
             try:
-                from downloader import verify_mp4_integrity
+                from anime_downloader.core.downloader import verify_mp4_integrity
                 is_valid_mp4 = verify_mp4_integrity(fpath)
             except Exception:
                 is_valid_mp4 = (fsize > 512 * 1024)
@@ -1096,7 +1097,7 @@ class AnimeOrganizerAgent:
         franchise_map = {}  # norm_fran -> dict
 
         try:
-            from downloader import verify_mp4_integrity
+            from anime_downloader.core.downloader import verify_mp4_integrity
         except Exception:
             verify_mp4_integrity = lambda p: os.path.getsize(p) > 1024 * 1024
 

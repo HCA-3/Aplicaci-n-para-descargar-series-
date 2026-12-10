@@ -1,66 +1,94 @@
-# 🎌 Anime Downloader Pro - Sub Español
+# 🎌 Anime Downloader Pro — Sub Español
 
-Programa con interfaz gráfica y consola para **descargar animes por género o por nombre**, con soporte automático para **todas las temporadas y películas**, organizadas en subcarpetas en el **lugar especial o disco que tú elijas**.
-
----
-
-## 🚀 Nuevas Características
-
-- 🎭 **Descarga por Género**: Escoge entre más de 40 géneros (*Acción, Aventuras, Comedia, Romance, Shounen, Seinen, Isekai/Magia, Fantasía, Terror, Sobrenatural, etc.*).
-- 🔢 **Control de Cantidad**: Elige cuántos animes de ese género deseas descargar (ejemplo: 3, 5, 10 o los que quieras).
-- 🎬 **Temporadas Completas y Películas**: Detecta y descarga automáticamente todas las temporadas (Temporada 1, 2, 3...), películas, OVAs y especiales de la serie.
-- 📁 **Lugar Especial Personalizado**: Puedes cambiar la carpeta de destino a cualquier disco o ruta de tu computadora mediante un botón para examinar carpetas.
-- 📂 **Organización Jerárquica en Subcarpetas**:
-  ```text
-  [Tu Carpeta Especial]/
-    └── Shingeki no Kyojin/
-         ├── Temporada 1/
-         │    ├── Shingeki no Kyojin - Cap 01 [Sub Español].mp4
-         │    └── ...
-         ├── Temporada 2/
-         │    ├── Shingeki no Kyojin Season 2 - Cap 01 [Sub Español].mp4
-         │    └── ...
-         ├── Películas/
-         │    ├── Shingeki no Kyojin - Película [Sub Español].mp4
-         │    └── ...
-         └── OVAs/
-              └── ...
-  ```
-- ⚡ **Descargas Rápidas en MP4**: Conexión directa a servidores de alta velocidad (Mediafire, YourUpload, etc.) con subtítulos en español.
-- 🔄 **Reanudación y Anti-duplicados**: Si se corta la conexión continúa donde iba; si un capítulo ya existe en la carpeta, no lo vuelve a descargar.
+Aplicación de escritorio en Python con **Agente IA Organizador** para descargar, verificar y organizar series de anime subtituladas en español desde múltiples proveedores (**JKAnime**, **TioAnime** y **AnimeFLV**), con respaldo universal mediante `yt-dlp`.
 
 ---
 
-## 🖥️ Cómo Abrir el Programa
+## ✨ Características Principales
 
-### 1. Con Interfaz Gráfica (Ventana de Windows) - ¡Recomendado!
-Haz doble clic sobre el archivo:
-```text
-iniciar_gui.bat
-```
-Se abrirá una ventana moderna donde puedes:
-1. Ver o cambiar la carpeta de destino con el botón **Examinar...**
-2. Elegir el **Género** en la lista desplegable.
-3. Elegir la **Cantidad de animes**.
-4. Activar o desactivar si deseas incluir temporadas extra y películas.
-5. Presionar **🚀 Iniciar Descarga de Género Completo**.
+- 🖥️ **Interfaz de Escritorio Moderna (Tkinter Dark Theme)**:
+  - Pestañas dedicadas para **🎭 Género**, **🔍 Buscar**, **📺 Mi Biblioteca** y **🤖 Agente IA**.
+  - **Barras de carga individuales** por capítulo con velocímetro (`MB/s`), tiempo restante (`ETA`) y cancelación instantánea.
+  - **Descargas paralelas multi-hilo** configurables (1 a 4 capítulos simultáneos).
+- 🤖 **Agente Inteligente Organizador y Anti-Duplicados**:
+  - Clasificador Naive Bayes + Fuzzy Matching + alias de franquicias (Romaji / Inglés / Español).
+  - Separación automática por **`[Género] / [Franquicia] / [Temporada X | Películas | OVAs | Especiales]`**.
+  - Prevención de duplicados por número de capítulo, similitud entre géneros y huella digital rápida **SHA-256**.
+  - **Revisión de capítulos faltantes (`🔍 Revisar Capítulos`)** con failover multi-proveedor y verificación de integridad `.mp4`.
+  - Recomendador de animes según los géneros más frecuentes en tu biblioteca.
+- 📺 **Mi Biblioteca**:
+  - Inventario automático al iniciar, descarga de portadas (`cover.jpg`), reproducción directa y seguimiento de capítulos vistos.
+- 🌐 **Multi-Proveedor con Failover**:
+  - Combina **JKAnime**, **TioAnime** y **AnimeFLV** con extractores directos (*Mediafire, YourUpload, Mp4upload, Streamtape, Servidor Directo*) y respaldo `yt-dlp`.
 
-### 2. Desde la Consola (Modo Terminal)
-Haz doble clic sobre:
+---
+
+## 🏗️ Arquitectura del Proyecto
+
+El proyecto sigue una **arquitectura por capas** (`src/` layout), separando configuración, dominio, adaptadores externos, presentación y pruebas:
+
 ```text
-iniciar.bat
+anime/
+├── main.py                              # Punto de entrada único (--gui, --cli, --web)
+├── pyproject.toml                       # Metadatos del proyecto y scripts de entrada
+├── requirements.txt                     # Dependencias Python
+├── README.md                            # Documentación principal
+├── .gitignore
+├── scripts/                             # Lanzadores rápidos para Windows
+│   ├── iniciar_gui.bat                  # Inicia la app de escritorio
+│   ├── iniciar_cli.bat                  # Inicia el modo consola interactiva
+│   └── iniciar_web.bat                  # Inicia la interfaz web local
+├── src/
+│   └── anime_downloader/
+│       ├── __init__.py
+│       ├── config.py                    # Rutas base, headers HTTP y catálogo de géneros
+│       ├── core/                        # Capa de Dominio y Negocio
+│       │   ├── __init__.py
+│       │   ├── agent.py                 # Agente IA (Naive Bayes, organizador, anti-duplicados)
+│       │   └── downloader.py            # Motor HTTP/yt-dlp, integridad MP4, velocidad y ETA
+│       ├── providers/                   # Capa de Adaptadores de Proveedores Externos
+│       │   ├── __init__.py
+│       │   ├── extractors.py            # Extractores directos de servidores de video
+│       │   ├── jkanime.py               # Proveedor JKAnime
+│       │   ├── tioanime.py              # Proveedor TioAnime
+│       │   ├── animeflv.py              # Proveedor AnimeFLV
+│       │   └── service.py               # UnifiedAnimeService (orquestación y failover)
+│       └── ui/                          # Capa de Presentación
+│           ├── __init__.py
+│           ├── desktop.py               # Interfaz de escritorio (Tkinter)
+│           ├── cli.py                   # Interfaz de consola (Rich)
+│           └── web.py                   # Interfaz web (Flask + SSE)
+└── tests/                               # Pruebas unitarias
+    ├── __init__.py
+    └── test_architecture.py
 ```
-O ejecuta en la terminal:
+
+---
+
+## 🚀 Instalación y Ejecución
+
+### 1. Instalar dependencias
 ```powershell
-.\.venv\Scripts\python.exe main.py
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
 ```
 
----
+### 2. Ejecutar la aplicación
+- **Aplicación de Escritorio (recomendado)**:
+  ```powershell
+  .\.venv\Scripts\python.exe main.py
+  ```
+  O haz doble clic en `scripts/iniciar_gui.bat`.
+- **Consola Interactiva**:
+  ```powershell
+  .\.venv\Scripts\python.exe main.py --cli
+  ```
+- **Interfaz Web**:
+  ```powershell
+  .\.venv\Scripts\python.exe main.py --web
+  ```
 
-## 🛠️ Archivos del Proyecto
-* [**`iniciar_gui.bat`**](file:///c:/Users/dsant/Desktop/anime/iniciar_gui.bat): Lanzador de la ventana visual en Windows.
-* [**`gui.py`**](file:///c:/Users/dsant/Desktop/anime/gui.py): Código fuente de la interfaz gráfica (Tkinter con tema oscuro).
-* [**`iniciar.bat`**](file:///c:/Users/dsant/Desktop/anime/iniciar.bat): Lanzador de la consola interactiva.
-* [**`main.py`**](file:///c:/Users/dsant/Desktop/anime/main.py): Código fuente de la versión consola.
-* [**`scrapers.py`**](file:///c:/Users/dsant/Desktop/anime/scrapers.py): Módulo de búsqueda por género, franquicias y enlaces MP4.
-* [**`downloader.py`**](file:///c:/Users/dsant/Desktop/anime/downloader.py): Gestor de descargas con reanudación y reporte de progreso.
+### 3. Ejecutar pruebas unitarias
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```

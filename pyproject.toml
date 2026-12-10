@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anime-downloader-pro"
+version = "2.0.0"
+description = "Aplicación de escritorio con Agente IA para descargar y organizar series de anime subtituladas en español."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31.0",
+    "beautifulsoup4>=4.12.0",
+    "rich>=13.7.0",
+    "yt-dlp>=2024.0.0",
+    "flask>=3.0.0",
+]
+
+[project.scripts]
+anime-downloader = "anime_downloader.ui.desktop:main"
+anime-downloader-cli = "anime_downloader.ui.cli:main"
+anime-downloader-web = "anime_downloader.ui.web:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -22,9 +22,15 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-from scrapers import UnifiedAnimeService, ANIME_GENRES
-from downloader import download_file, download_cover_image, sanitize_filename, verify_mp4_integrity
-from agent_organizer import AnimeOrganizerAgent
+from anime_downloader.config import ANIME_GENRES, DEFAULT_DOWNLOADS_DIR
+from anime_downloader.core.agent import AnimeOrganizerAgent
+from anime_downloader.core.downloader import (
+    download_cover_image,
+    download_file,
+    sanitize_filename,
+    verify_mp4_integrity,
+)
+from anime_downloader.providers.service import UnifiedAnimeService
 
 
 def get_work_area():
