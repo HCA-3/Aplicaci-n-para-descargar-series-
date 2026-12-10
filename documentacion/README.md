@@ -5,11 +5,14 @@
 
 ## Archivos en esta carpeta
 
-- **`Documentacion_Series_Anime_Downloader_Pro_HCA-3.pdf`**: Documentación técnica completa, arquitectura por capas, controles de seguridad AppSec, funcionamiento del Agente IA, gestor multi-disco/USB, guía de interfaz/ajustes/idiomas y manual de instalación — firmada con la marca de agua y cabecera de usuario Git **`@HCA-3`**.
-- **`generar_pdf.py`**: Script reproducible en Python (`reportlab`) para regenerar o actualizar el PDF cuando se añadan nuevas funcionalidades.
+- **`Documentacion_Series_Anime_Downloader_Pro_HCA-3.pdf`**: Manual técnico y de usuario completo (características, proveedores, Agente IA, multi-disco/USB, seguridad AppSec, temas/idiomas e instalación) firmado con la marca Git **`@HCA-3`**.
+- **`Arquitectura_Series_Anime_Downloader_Pro_HCA-3.pdf`**: **Documento de Arquitectura de Software (SAD)** en 6 páginas con diagramas vectoriales (Contexto C4, Capas y Pipeline Concurrente), contratos de módulos, modelo de datos (`agent_memory.json` v3), defensa en profundidad (6 anillos AppSec) y decisiones de arquitectura (ADRs 001–006) firmado con **`@HCA-3`**.
+- **`generar_pdf.py`**: Script reproducible en Python (`reportlab`) para regenerar el manual general en PDF.
+- **`generar_arquitectura_pdf.py`**: Script reproducible en Python (`reportlab`) para regenerar el documento de arquitectura (SAD) con sus diagramas vectoriales.
 
-## Cómo regenerar el PDF
+## Cómo regenerar los PDFs
 
 ```powershell
 .\.venv\Scripts\python.exe documentacion\generar_pdf.py
+.\.venv\Scripts\python.exe documentacion\generar_arquitectura_pdf.py
 ```
