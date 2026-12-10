@@ -22,7 +22,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from anime_downloader.config import ANIME_GENRES, DEFAULT_DOWNLOADS_DIR
+from anime_downloader.config import (
+    ANIME_GENRES,
+    DEFAULT_CATEGORY_NAME,
+    DEFAULT_DOWNLOADS_DIR,
+    MEDIA_CATEGORIES,
+)
 from anime_downloader.core.agent import AnimeOrganizerAgent
 from anime_downloader.core.downloader import (
     download_cover_image,
@@ -111,7 +116,7 @@ def get_work_area():
 class AnimeDownloaderApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("🎌 Anime Downloader Pro — Escritorio + 🤖 Agente IA & Biblioteca")
+        self.root.title("🎬 Series & Anime Downloader Pro — Multi-Categoría + 🤖 Agente IA")
 
         # Ajuste inteligente de dimensiones según el área de trabajo de la pantalla
         work_area = get_work_area()
@@ -496,7 +501,7 @@ class AnimeDownloaderApp:
         header_frame = ttk.Frame(main_frame)
         header_frame.pack(fill=tk.X, pady=(0, 8))
 
-        lbl_title = ttk.Label(header_frame, text="🎌 Anime Downloader Pro", style="Title.TLabel")
+        lbl_title = ttk.Label(header_frame, text="🎬 Series & Anime Downloader Pro", style="Title.TLabel")
         lbl_title.pack(side=tk.LEFT)
 
         # Controles interactivos de Tema y Color en vivo
@@ -611,7 +616,7 @@ class AnimeDownloaderApp:
         tab_library = ttk.Frame(self.notebook)
         tab_agent = ttk.Frame(self.notebook)
 
-        self.notebook.add(tab_genre, text="🎭 Género")
+        self.notebook.add(tab_genre, text="🎭 Categorías")
         self.notebook.add(tab_search, text="🔍 Buscar")
         self.notebook.add(tab_library, text="📺 Mi Biblioteca")
         self.notebook.add(tab_agent, text="🤖 Agente IA")
@@ -657,22 +662,29 @@ class AnimeDownloaderApp:
         card = ttk.Frame(outer, style="Card.TFrame", padding=12)
         card.pack(fill=tk.BOTH, expand=True)
 
-        # 1. Selección de Género
-        ttk.Label(card, text="1. Elige el Género de Anime", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        # 1. Selección de Categoría y Subgénero (Anime, Series TV, Cine, Caricaturas, Documentales, Cursos)
+        ttk.Label(card, text="1. Categoría y Género", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+
+        cat_row = ttk.Frame(card, style="Card.TFrame")
+        cat_row.pack(fill=tk.X, pady=(0, 6))
+
+        cat_names = list(MEDIA_CATEGORIES.keys())
+        self.combo_category = ttk.Combobox(
+            cat_row, values=cat_names, font=("Segoe UI", 9, "bold"), state="readonly", width=22
+        )
+        self.combo_category.set(DEFAULT_CATEGORY_NAME)
+        self.combo_category.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+        self.combo_category.bind("<<ComboboxSelected>>", self._on_category_changed)
+        self._add_tooltip(self.combo_category, "Elige qué tipo de series o contenido deseas explorar")
 
         genre_names = sorted(list(ANIME_GENRES.keys()))
-        self.combo_genre = ttk.Combobox(card, values=genre_names, font=("Segoe UI", 9), state="readonly", width=30)
+        self.combo_genre = ttk.Combobox(cat_row, values=genre_names, font=("Segoe UI", 9), state="readonly", width=18)
         self.combo_genre.set("Acción")
-        self.combo_genre.pack(fill=tk.X, pady=(0, 6))
+        self.combo_genre.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        quick_frame = ttk.Frame(card, style="Card.TFrame")
-        quick_frame.pack(fill=tk.X, pady=(0, 10))
-        ttk.Label(quick_frame, text="Rápidos:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 4))
-        for g_quick in ["Acción", "Romance", "Shounen", "Fantasía", "Magia / Isekai"]:
-            ttk.Button(
-                quick_frame, text=g_quick, width=len(g_quick) + 1, style="Chip.TButton",
-                command=lambda g=g_quick: self.combo_genre.set(g)
-            ).pack(side=tk.LEFT, padx=2)
+        self.quick_genre_frame = ttk.Frame(card, style="Card.TFrame")
+        self.quick_genre_frame.pack(fill=tk.X, pady=(0, 10))
+        self._rebuild_quick_genre_chips(DEFAULT_CATEGORY_NAME)
 
         # 2. Cantidad de Animes
         ttk.Label(card, text="2. Cantidad de Series Nuevas a Descargar", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
@@ -732,10 +744,34 @@ class AnimeDownloaderApp:
 
         # 4. Botón de Acción Principal
         self.btn_start_genre = ttk.Button(
-            card, text="🚀 Iniciar Descarga Inteligente por Género",
+            card, text="🚀 Iniciar Descarga de Categoría Seleccionada",
             style="Action.TButton", command=self.start_genre_download
         )
         self.btn_start_genre.pack(fill=tk.X, side=tk.BOTTOM, pady=(4, 0))
+
+    def _on_category_changed(self, _event=None):
+        """Actualiza subgéneros y accesos rápidos al cambiar entre Anime, Series TV, Cine, Documentales, etc."""
+        cat_name = self.combo_category.get()
+        cat_cfg = MEDIA_CATEGORIES.get(cat_name, {})
+        subgenres = list(cat_cfg.get("subgenres", {}).keys())
+        if cat_cfg.get("provider") == "anime":
+            subgenres = sorted(subgenres)
+        self.combo_genre.config(values=subgenres)
+        if subgenres:
+            self.combo_genre.set(subgenres[0])
+        self._rebuild_quick_genre_chips(cat_name)
+        self.show_toast(f"📂 Categoría seleccionada: {cat_name}", level="info")
+
+    def _rebuild_quick_genre_chips(self, cat_name):
+        for child in self.quick_genre_frame.winfo_children():
+            child.destroy()
+        ttk.Label(self.quick_genre_frame, text="Rápidos:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 4))
+        quick_list = MEDIA_CATEGORIES.get(cat_name, {}).get("quick_genres", [])[:4]
+        for g_quick in quick_list:
+            ttk.Button(
+                self.quick_genre_frame, text=g_quick, width=len(g_quick) + 1, style="Chip.TButton",
+                command=lambda g=g_quick: self.combo_genre.set(g)
+            ).pack(side=tk.LEFT, padx=2)
 
     def _build_search_tab(self, parent):
         outer = tk.Frame(parent, bg=self.card_border, padx=1, pady=1)
@@ -744,8 +780,18 @@ class AnimeDownloaderApp:
         card = ttk.Frame(outer, style="Card.TFrame", padding=12)
         card.pack(fill=tk.BOTH, expand=True)
 
-        # 1. Barra de búsqueda
-        ttk.Label(card, text="1. Buscar Anime (JKAnime + TioAnime + AnimeFLV)", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        # 1. Barra de búsqueda multi-categoría
+        ttk.Label(card, text="1. Buscar Series, Anime, Cine, Documentales o Cursos", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+
+        search_cat_row = ttk.Frame(card, style="Card.TFrame")
+        search_cat_row.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(search_cat_row, text="Categoría:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 6))
+        search_cats = ["🌐 Todas las Categorías"] + list(MEDIA_CATEGORIES.keys())
+        self.combo_search_cat = ttk.Combobox(
+            search_cat_row, values=search_cats, font=("Segoe UI", 8, "bold"), state="readonly"
+        )
+        self.combo_search_cat.set("🌐 Todas las Categorías")
+        self.combo_search_cat.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         search_row = ttk.Frame(card, style="Card.TFrame")
         search_row.pack(fill=tk.X, pady=(0, 8))
@@ -1863,6 +1909,7 @@ class AnimeDownloaderApp:
             self.stop_download()
 
         self._save_current_settings()
+        category_name = self.combo_category.get() if hasattr(self, "combo_category") else DEFAULT_CATEGORY_NAME
         genre_name = self.combo_genre.get()
         try:
             count = int(self.spin_count.get())
@@ -1893,43 +1940,47 @@ class AnimeDownloaderApp:
 
         threading.Thread(
             target=self._genre_worker,
-            args=(genre_name, count, dest_dir, include_seasons, include_movies, skip_existing, current_session),
+            args=(category_name, genre_name, count, dest_dir, include_seasons, include_movies, skip_existing, current_session),
             daemon=True
         ).start()
 
-    def _genre_worker(self, genre_name, count, dest_dir, include_seasons, include_movies, skip_existing, session_id):
+    def _genre_worker(self, category_name, genre_name, count, dest_dir, include_seasons, include_movies, skip_existing, session_id):
         def is_cancelled():
             return self.stop_requested or self.download_session_id != session_id
 
         workers = self._get_parallel_workers()
+        cat_cfg = MEDIA_CATEGORIES.get(category_name, {})
+        is_archive_cat = (cat_cfg.get("provider") == "archive")
+        folder_category = cat_cfg.get("folder_name") or genre_name
+
         self.log("=" * 48)
-        self.log(f"🚀 DESCARGA POR GÉNERO: {genre_name.upper()} ({count} series | ⚡ {workers}x paralelo)")
+        self.log(f"🚀 DESCARGA [{category_name}] — {genre_name.upper()} ({count} título(s) | ⚡ {workers}x paralelo)")
         self.log("=" * 48)
 
-        self._set_overall_status(f"Buscando {count} animes nuevos de '{genre_name}'...", session_id=session_id)
+        self._set_overall_status(f"Buscando {count} título(s) en '{category_name} / {genre_name}'...", session_id=session_id)
 
         def on_agent_skip(title, existing_folder, ep_cnt):
             if not is_cancelled():
                 self.log(f"🤖 [Agente] Omitiendo '{title}' (ya existe en '{existing_folder}' con {ep_cnt} caps). Buscando otro...")
 
-        genre_code = ANIME_GENRES.get(genre_name, genre_name.lower())
         animes = self.service.get_by_genre(
-            genre_code, limit=count, agent=self.agent,
+            genre_name, limit=count, agent=self.agent,
             dest_dir=dest_dir, skip_existing=skip_existing,
-            on_skip=on_agent_skip, should_stop=is_cancelled
+            on_skip=on_agent_skip, should_stop=is_cancelled,
+            category=category_name
         )
 
         if is_cancelled():
             return
 
         if not animes:
-            self.log(f"✗ No se encontraron animes nuevos para '{genre_name}'.")
-            self._finish_download("No se encontraron animes nuevos.", cancelled=True, session_id=session_id)
+            self.log(f"✗ No se encontraron títulos nuevos para '{category_name} / {genre_name}'.")
+            self._finish_download("No se encontraron títulos nuevos.", cancelled=True, session_id=session_id)
             return
 
-        self.log(f"✔ {len(animes)} serie(s) seleccionadas por el Agente:")
+        self.log(f"✔ {len(animes)} título(s) seleccionados por el Agente:")
         for idx, a in enumerate(animes, 1):
-            self.log(f"   [{idx}] {a['title']}")
+            self.log(f"   [{idx}] [{a.get('source', 'Web')}] {a['title']}")
 
         total_animes = len(animes)
 
@@ -1938,22 +1989,25 @@ class AnimeDownloaderApp:
                 break
 
             raw_franchise_name = base_anime['title']
+            effective_genre_hint = folder_category if is_archive_cat else genre_name
             franchise_dir, canonical_franchise, assigned_genre = self.agent.resolve_franchise_directory(
-                raw_franchise_name, dest_dir, genre_hint=genre_name, separate_by_genre=True
+                raw_franchise_name, dest_dir, genre_hint=effective_genre_hint, separate_by_genre=True
             )
             safe_franchise = sanitize_filename(canonical_franchise)
 
             # Descargar portada cover.jpg si está disponible
             if base_anime.get("image"):
-                download_cover_image(base_anime["image"], franchise_dir, session=self.service.session)
+                download_cover_image(base_anime["image"], franchise_dir, session=self.service.session, base_dir=dest_dir)
 
-            self.log(f"[{anime_idx}/{total_animes}] 🎌 [{assigned_genre}] Franquicia: {canonical_franchise}")
+            self.log(f"[{anime_idx}/{total_animes}] 🎬 [{assigned_genre}] {canonical_franchise}")
             self._set_overall_status(
-                f"Anime {anime_idx}/{total_animes}: [{assigned_genre}] {canonical_franchise}",
+                f"Título {anime_idx}/{total_animes}: [{assigned_genre}] {canonical_franchise}",
                 session_id=session_id
             )
 
-            if include_seasons or include_movies:
+            if is_archive_cat or self.service._is_archive_item(base_anime):
+                franchise_items = [base_anime]
+            elif include_seasons or include_movies:
                 franchise_items = self.service.get_franchise(base_anime['slug'], raw_franchise_name)
             else:
                 franchise_items = [base_anime]
@@ -1970,16 +2024,19 @@ class AnimeDownloaderApp:
 
                 title = f_item['title']
                 item_type = f_item.get('type', 'TV')
-                subfolder_name = f_item.get('subfolder') or self.agent.classify_subfolder(title, item_type)
+                if self.service._is_archive_item(f_item):
+                    subfolder_name = "Películas" if item_type == "Película" else "Episodios"
+                else:
+                    subfolder_name = f_item.get('subfolder') or self.agent.classify_subfolder(title, item_type)
 
                 is_movie_or_ova = subfolder_name in ("Películas", "OVAs", "Especiales") or any(
                     k in item_type.lower() for k in ['película', 'pelicula', 'ova', 'especial']
                 )
-                if is_movie_or_ova and not include_movies:
+                if not is_archive_cat and is_movie_or_ova and not include_movies:
                     self.log(f"   ⚠️ Omitiendo {title} (Películas/OVAs desactivadas)")
                     continue
 
-                if not is_movie_or_ova and not f_item.get('is_main', False) and not include_seasons:
+                if not is_archive_cat and not is_movie_or_ova and not f_item.get('is_main', False) and not include_seasons:
                     self.log(f"   ⚠️ Omitiendo temporada extra: {title}")
                     continue
 
@@ -1991,33 +2048,34 @@ class AnimeDownloaderApp:
                     break
 
                 src_label = f_item.get('source', 'JKAnime + TioAnime')
-                self.log(f"   📂 {assigned_genre}/{safe_franchise}/{subfolder_name}/ — {title} ({len(episodes)} caps en {src_label})")
+                self.log(f"   📂 {assigned_genre}/{safe_franchise}/{subfolder_name}/ — {title} ({len(episodes)} video(s) en {src_label})")
 
                 self._download_episode_list(
                     f_item, episodes, target_folder, canonical_franchise,
                     subfolder_name, genre_name=assigned_genre, session_id=session_id
                 )
 
-        if not is_cancelled() and skip_existing:
+        if not is_cancelled() and skip_existing and not is_archive_cat:
             self.agent.scan_and_organize_directory(dest_dir, dry_run=False, log_callback=self.log)
 
         if not is_cancelled():
-            self._finish_download("Descargas por género completadas y acomodadas.", cancelled=False, session_id=session_id)
+            self._finish_download("Descargas completadas y organizadas.", cancelled=False, session_id=session_id)
 
     # =========================================================================
-    # LÓGICA DE BÚSQUEDA INDIVIDUAL (SIEMPRE DISPONIBLE)
+    # LÓGICA DE BÚSQUEDA INDIVIDUAL MULTI-CATEGORÍA
     # =========================================================================
     def search_individual(self):
         query = self.entry_search.get().strip()
         if not query:
             return
 
-        self.lbl_selected_title.config(text=f"🔎 Buscando '{query}' en JKAnime, TioAnime y AnimeFLV...")
+        chosen_cat = self.combo_search_cat.get() if hasattr(self, "combo_search_cat") else "🌐 Todas las Categorías"
+        self.lbl_selected_title.config(text=f"🔎 Buscando '{query}' en {chosen_cat}...")
         self.listbox_search.delete(0, tk.END)
         self.btn_download_single.config(state="disabled")
 
         def worker():
-            results = self.service.search(query)
+            results = self.service.search(query, category=chosen_cat)
             self.root.after(0, lambda: self._on_individual_search_done(results))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -2061,11 +2119,15 @@ class AnimeDownloaderApp:
 
         dest_dir = self.folder_var.get().strip() or self.destination_dir
         canon = self.agent.extract_canonical_franchise(self.individual_selected['title'], dest_dir)
-        genre_f = self.agent.detect_franchise_genre(canon)
-        sub = self.agent.classify_subfolder(self.individual_selected['title'])
+        if self.service._is_archive_item(self.individual_selected):
+            genre_f = self.individual_selected.get('category_folder') or 'Series de TV'
+            sub = 'Películas' if self.individual_selected.get('type') == 'Película' else 'Episodios'
+        else:
+            genre_f = self.agent.detect_franchise_genre(canon)
+            sub = self.agent.classify_subfolder(self.individual_selected['title'])
 
         self.lbl_selected_title.config(
-            text=f"✔ {self.individual_selected['title']} ({total} caps) ➔ {genre_f}/{canon}/{sub}"
+            text=f"✔ {self.individual_selected['title']} ({total} video(s)) ➔ {genre_f}/{canon}/{sub}"
         )
         self.btn_download_single.config(state="normal")
 
@@ -2131,15 +2193,19 @@ class AnimeDownloaderApp:
             return self.stop_requested or self.download_session_id != session_id
 
         anime_title = anime_item['title']
+        is_archive = self.service._is_archive_item(anime_item)
         franchise_items = (
-            self.service.get_franchise(anime_item['slug'], anime_title)
-            if include_franchise else [anime_item]
+            [anime_item]
+            if is_archive or not include_franchise
+            else self.service.get_franchise(anime_item['slug'], anime_title)
         )
         if is_cancelled():
             return
 
-        web_genre_hint = anime_item.get('genre') or next(
-            (x.get('genre') for x in franchise_items if x.get('genre')), None
+        web_genre_hint = (
+            anime_item.get('category_folder')
+            if is_archive
+            else (anime_item.get('genre') or next((x.get('genre') for x in franchise_items if x.get('genre')), None))
         )
 
         franchise_dir, canonical_franchise, assigned_genre = self.agent.resolve_franchise_directory(
@@ -2148,7 +2214,7 @@ class AnimeDownloaderApp:
         safe_franchise = sanitize_filename(canonical_franchise)
 
         if anime_item.get("image"):
-            download_cover_image(anime_item["image"], franchise_dir, session=self.service.session)
+            download_cover_image(anime_item["image"], franchise_dir, session=self.service.session, base_dir=dest_dir)
 
         workers = self._get_parallel_workers()
         self.log("=" * 48)
@@ -2157,7 +2223,7 @@ class AnimeDownloaderApp:
         self.log("=" * 48)
         self._set_overall_status(f"Descargando: [{assigned_genre}] {canonical_franchise}", session_id=session_id)
 
-        if include_franchise:
+        if include_franchise and not is_archive:
             self.log(f"🎬 Franquicia completa: {len(franchise_items)} elemento(s)")
             for f_item in franchise_items:
                 if is_cancelled():
@@ -2177,7 +2243,11 @@ class AnimeDownloaderApp:
                     genre_name=assigned_genre, session_id=session_id
                 )
         else:
-            subfolder = self.agent.classify_subfolder(anime_title)
+            subfolder = (
+                ("Películas" if anime_item.get("type") == "Película" else "Episodios")
+                if is_archive
+                else self.agent.classify_subfolder(anime_title)
+            )
             save_folder = os.path.join(franchise_dir, subfolder)
             os.makedirs(save_folder, exist_ok=True)
             self.log(f"📂 Guardando en: {assigned_genre}/{safe_franchise}/{subfolder}/")
@@ -2233,7 +2303,10 @@ class AnimeDownloaderApp:
                 session_id=session_id
             )
 
-            filename = f"{safe_title} - Cap {ep_num:02d} [Sub Español].mp4"
+            if self.service._is_archive_item(anime_item):
+                filename = f"{safe_title} - Cap {ep_num:02d}.mp4"
+            else:
+                filename = f"{safe_title} - Cap {ep_num:02d} [Sub Español].mp4"
             dest_file = os.path.join(save_folder, filename)
 
             # El Agente IA recorre bajo demanda TODOS los proveedores (JKAnime, TioAnime, AnimeFLV)

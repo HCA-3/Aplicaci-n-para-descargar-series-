@@ -100,6 +100,29 @@ class TestArchitectureAndCore(unittest.TestCase):
         self.assertIsNotNone(service.jk)
         self.assertIsNotNone(service.tio)
         self.assertIsNotNone(service.flv)
+        self.assertIsNotNone(service.archive)
+
+    def test_multi_category_catalog_and_archive_provider(self):
+        from anime_downloader.config import MEDIA_CATEGORIES
+        from anime_downloader.providers.internet_archive import InternetArchiveProvider
+
+        self.assertGreaterEqual(len(MEDIA_CATEGORIES), 6)
+        self.assertIn("🎌 Anime (Sub Español)", MEDIA_CATEGORIES)
+        self.assertIn("📺 Series de TV Clásicas", MEDIA_CATEGORIES)
+        self.assertIn("🎬 Cine y Películas", MEDIA_CATEGORIES)
+        self.assertIn("🎞️ Dibujos Animados", MEDIA_CATEGORIES)
+        self.assertIn("🌍 Documentales y Ciencia", MEDIA_CATEGORIES)
+        self.assertIn("🎓 Cursos y Educación", MEDIA_CATEGORIES)
+
+        provider = InternetArchiveProvider()
+        sample_item = provider._doc_to_item(
+            {"identifier": "theloneranger_201705", "title": "The Lone Ranger", "year": "1949"},
+            category_name="📺 Series de TV Clásicas",
+            subgenre="Western",
+        )
+        self.assertEqual(sample_item["provider"], "archive")
+        self.assertEqual(sample_item["category_folder"], "Series de TV")
+        self.assertTrue(sample_item["image"].startswith("https://archive.org/services/img/"))
 
     def test_themes_catalog_and_custom_accent(self):
         from anime_downloader.ui.themes import DEFAULT_THEME_NAME, get_theme, get_theme_names

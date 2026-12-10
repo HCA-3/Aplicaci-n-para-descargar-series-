@@ -199,6 +199,19 @@ KNOWN_GENRE_FOLDERS = {
     "vampiros": "Vampiros",
     "yaoi": "Yaoi",
     "yuri": "Yuri",
+    # Categorías multi-media (Internet Archive: Series, Cine, Caricaturas, Documentales, Educación)
+    "series de tv": "Series de TV",
+    "cine y peliculas": "Cine y Películas",
+    "cine y películas": "Cine y Películas",
+    "dibujos animados": "Dibujos Animados",
+    "documentales": "Documentales",
+    "cursos y educacion": "Cursos y Educación",
+    "cursos y educación": "Cursos y Educación",
+    "western": "Western",
+    "cine noir misterio": "Cine Noir - Misterio",
+    "espacio nasa": "Espacio (NASA)",
+    "programacion": "Programación",
+    "programación": "Programación",
 }
 
 # Corpus de entrenamiento supervisado para el clasificador Naive Bayes del Agente

@@ -7,9 +7,10 @@ y failover perezoso entre proveedores y servidores de video.
 import re
 import requests
 
-from anime_downloader.config import ANIME_GENRES
+from anime_downloader.config import ANIME_GENRES, DEFAULT_CATEGORY_NAME, MEDIA_CATEGORIES
 from anime_downloader.core.agent import AnimeOrganizerAgent
 from anime_downloader.providers.animeflv import AnimeFLVScraper
+from anime_downloader.providers.internet_archive import InternetArchiveProvider
 from anime_downloader.providers.jkanime import JKAnimeScraper
 from anime_downloader.providers.tioanime import TioAnimeScraper
 
@@ -46,6 +47,7 @@ class UnifiedAnimeService:
         self.jk = JKAnimeScraper(self.session)
         self.tio = TioAnimeScraper(self.session)
         self.flv = AnimeFLVScraper(self.session)
+        self.archive = InternetArchiveProvider(self.session)
         self.agent = agent or _get_default_agent()
 
     def abort_active_requests(self):
@@ -61,9 +63,32 @@ class UnifiedAnimeService:
         self.jk.session = self.session
         self.tio.session = self.session
         self.flv.session = self.session
+        self.archive.session = self.session
 
-    def search(self, query):
-        """Busca en JKAnime, TioAnime y AnimeFLV combinando y vinculando resultados de las 3 fuentes."""
+    @staticmethod
+    def _is_archive_item(item):
+        return bool(
+            item
+            and (
+                item.get("provider") == "archive"
+                or item.get("archive_id")
+                or item.get("source") == "Internet Archive"
+            )
+        )
+
+    def search(self, query, category=None):
+        """
+        Busca en la categoría seleccionada:
+        - Anime: JKAnime + TioAnime + AnimeFLV
+        - Otras categorías (Series de TV, Cine, Caricaturas, Documentales, Educación): Internet Archive
+        - Todas las Categorías / None con modo mixto: combina Anime + Internet Archive
+        """
+        cat_cfg = MEDIA_CATEGORIES.get(category or "", {})
+        provider_type = cat_cfg.get("provider")
+
+        if provider_type == "archive":
+            return self.archive.search(query, category_name=category, limit=25)
+
         results = []
         by_norm_title = {}
 
@@ -106,6 +131,11 @@ class UnifiedAnimeService:
                 by_norm_title[norm_t] = item
                 results.append(item)
 
+        # Si el usuario eligió buscar en todas las categorías, incluir también resultados de Internet Archive
+        if category == "🌐 Todas las Categorías":
+            for item in self.archive.search(query, category_name=None, limit=12):
+                results.append(item)
+
         return results
 
     def get_by_genre(
@@ -117,31 +147,36 @@ class UnifiedAnimeService:
         skip_existing=True,
         on_skip=None,
         should_stop=None,
+        category=DEFAULT_CATEGORY_NAME,
     ):
         """
-        Obtiene animes del género combinando JKAnime y TioAnime, usando el Agente
-        para evitar franquicias repetidas o animes ya descargados en la biblioteca.
+        Obtiene series/películas/documentales según la categoría y género especificados,
+        usando el Agente IA para evitar títulos repetidos o ya descargados.
         """
         if should_stop and should_stop():
             return []
 
         active_agent = agent or self.agent
-        code = ANIME_GENRES.get(genre_name_or_code, genre_name_or_code.lower())
+        cat_cfg = MEDIA_CATEGORIES.get(category or DEFAULT_CATEGORY_NAME, {})
 
-        raw_candidates = []
-        tio_list = self.tio.get_by_genre(code, limit=limit * 3)
-        if should_stop and should_stop():
-            return []
-        jk_list = self.jk.get_by_genre(code, limit=limit * 3)
-        if should_stop and should_stop():
-            return []
+        if cat_cfg.get("provider") == "archive":
+            raw_candidates = self.archive.get_by_category(category, genre_name_or_code, limit=limit)
+        else:
+            code = ANIME_GENRES.get(genre_name_or_code, genre_name_or_code.lower())
+            raw_candidates = []
+            tio_list = self.tio.get_by_genre(code, limit=limit * 3)
+            if should_stop and should_stop():
+                return []
+            jk_list = self.jk.get_by_genre(code, limit=limit * 3)
+            if should_stop and should_stop():
+                return []
 
-        max_len = max(len(tio_list), len(jk_list))
-        for i in range(max_len):
-            if i < len(jk_list):
-                raw_candidates.append(jk_list[i])
-            if i < len(tio_list):
-                raw_candidates.append(tio_list[i])
+            max_len = max(len(tio_list), len(jk_list))
+            for i in range(max_len):
+                if i < len(jk_list):
+                    raw_candidates.append(jk_list[i])
+                if i < len(tio_list):
+                    raw_candidates.append(tio_list[i])
 
         selected_animes = []
         seen_franchises = set()
@@ -333,9 +368,12 @@ class UnifiedAnimeService:
 
     def get_episodes(self, anime_item):
         """
-        Consulta JKAnime, TioAnime y AnimeFLV para obtener la lista completa de capítulos
-        de la temporada, película u OVA sin que falte ninguno.
+        Consulta las fuentes correspondientes (Internet Archive o JKAnime/TioAnime/AnimeFLV)
+        para obtener la lista completa de capítulos/videos disponibles.
         """
+        if self._is_archive_item(anime_item):
+            return self.archive.get_episodes(anime_item)
+
         self._ensure_cross_site_slugs(anime_item)
         jk_slug = anime_item.get("jk_slug") or anime_item.get("slug")
         tio_slug = anime_item.get("tio_slug") or anime_item.get("slug")
@@ -366,9 +404,12 @@ class UnifiedAnimeService:
     def iter_download_candidates(self, anime_item, ep_num):
         """
         Generador perezoso (lazy) que prueba en tiempo real múltiples proveedores
-        (JKAnime, TioAnime, AnimeFLV) y servidores. Entrega el primer servidor funcional
-        de inmediato, y solo busca los slugs de otros sitios si hace falta hacer failover.
+        (Internet Archive o JKAnime, TioAnime, AnimeFLV) y servidores.
         """
+        if self._is_archive_item(anime_item):
+            yield from self.archive.iter_episode_candidates(anime_item, ep_num)
+            return
+
         base_slug = anime_item.get("slug", "")
         jk_slug = anime_item.get("jk_slug") or base_slug
         tio_slug = anime_item.get("tio_slug") or base_slug

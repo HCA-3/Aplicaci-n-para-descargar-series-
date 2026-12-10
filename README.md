@@ -1,6 +1,6 @@
-# 🎌 Anime Downloader Pro — Sub Español
+# 🎬 Series & Anime Downloader Pro — Multi-Categoría
 
-Aplicación de escritorio en Python con **Agente IA Organizador** para descargar, verificar y organizar series de anime subtituladas en español desde múltiples proveedores (**JKAnime**, **TioAnime** y **AnimeFLV**), con respaldo universal mediante `yt-dlp`.
+Aplicación de escritorio en Python con **Agente IA Organizador** y **Seguridad Defensiva (AppSec)** para descargar, verificar y organizar series, películas, caricaturas, documentales, cursos educativos y anime desde múltiples proveedores (**JKAnime**, **TioAnime**, **AnimeFLV** e **Internet Archive**), con respaldo universal mediante `yt-dlp`.
 
 ---
 
@@ -19,8 +19,9 @@ Aplicación de escritorio en Python con **Agente IA Organizador** para descargar
   - Recomendador de animes según los géneros más frecuentes en tu biblioteca.
 - 📺 **Mi Biblioteca**:
   - Inventario automático al iniciar, descarga de portadas (`cover.jpg`), reproducción directa y seguimiento de capítulos vistos.
-- 🌐 **Multi-Proveedor con Failover**:
-  - Combina **JKAnime**, **TioAnime** y **AnimeFLV** con extractores directos (*Mediafire, YourUpload, Mp4upload, Streamtape, Servidor Directo*) y respaldo `yt-dlp`.
+- 🌐 **Catálogo Multi-Categoría y Multi-Proveedor**:
+  - **🎌 Anime (Sub Español)**: *JKAnime*, *TioAnime* y *AnimeFLV* (40+ géneros, franquicias completas, extractores directos + `yt-dlp`).
+  - **📺 Series de TV Clásicas, 🎬 Cine y Películas, 🎞️ Dibujos Animados, 🌍 Documentales y Ciencia (NASA/Historia) y 🎓 Cursos Educativos**: Integración directa con la API oficial de **Internet Archive (`archive.org`)** con descargas directas legales en MP4.
 - 🛡️ **Seguridad de Descargas (AppSec)**:
   - **Anti-SSRF y Redirecciones Seguras**: Validación estricta de esquemas (`http`/`https`) y resolución DNS en cada salto HTTP bloqueando `localhost`, metadatos e IPs privadas/LAN.
   - **Verificación TLS Estricta**: Certificados validados tanto en descargas HTTP (`verify=True`) como en `yt-dlp` (`nocheckcertificate=False`, `ignoreconfig=True`, `noplaylist=True`).
@@ -58,10 +59,11 @@ anime/
 │       ├── providers/                   # Capa de Adaptadores de Proveedores Externos
 │       │   ├── __init__.py
 │       │   ├── extractors.py            # Extractores directos de servidores de video
+│       │   ├── internet_archive.py      # Proveedor oficial Internet Archive (Series TV, Cine, Docs, Cursos)
 │       │   ├── jkanime.py               # Proveedor JKAnime
 │       │   ├── tioanime.py              # Proveedor TioAnime
 │       │   ├── animeflv.py              # Proveedor AnimeFLV
-│       │   └── service.py               # UnifiedAnimeService (orquestación y failover)
+│       │   └── service.py               # UnifiedAnimeService (orquestación multi-categoría y failover)
 │       └── ui/                          # Capa de Presentación
 │           ├── __init__.py
 │           ├── desktop.py               # Interfaz de escritorio (Tkinter)
