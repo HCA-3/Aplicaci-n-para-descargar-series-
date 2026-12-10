@@ -144,6 +144,68 @@ class TestArchitectureAndCore(unittest.TestCase):
         self.assertEqual(custom["accent_color"], "#ff00aa")
         self.assertIn(custom["accent_fg"], ("#11111b", "#ffffff"))
 
+    def test_i18n_translations_and_helpers(self):
+        from anime_downloader.ui.i18n import (
+            DEFAULT_LANGUAGE,
+            LANGUAGES,
+            TRANSLATIONS,
+            get_language_code,
+            get_language_label,
+            get_language_labels,
+            tr,
+        )
+
+        self.assertEqual(DEFAULT_LANGUAGE, "es")
+        self.assertEqual(set(LANGUAGES.keys()), {"es", "en", "pt"})
+        self.assertEqual(len(get_language_labels()), 3)
+        self.assertEqual(get_language_code("🇺🇸 English"), "en")
+        self.assertEqual(get_language_code("pt"), "pt")
+        self.assertEqual(get_language_label("en"), "🇺🇸 English")
+
+        es_keys = set(TRANSLATIONS["es"].keys())
+        for lang_code in ("en", "pt"):
+            self.assertEqual(set(TRANSLATIONS[lang_code].keys()), es_keys)
+            self.assertTrue(tr("tab_settings", lang=lang_code))
+
+        self.assertIn("English", tr("toast_lang_changed", lang="en", language="🇺🇸 English"))
+
+    def test_settings_config_security_limits_and_reset(self):
+        from anime_downloader.core import security as sec
+
+        orig_max = sec.MAX_VIDEO_SIZE_BYTES
+        orig_min = sec.MIN_FREE_DISK_BYTES
+        try:
+            sec.configure_security_limits(max_video_gb=6, min_free_disk_mb=512)
+            self.assertEqual(sec.MAX_VIDEO_SIZE_BYTES, 6 * 1024 * 1024 * 1024)
+            self.assertEqual(sec.MIN_FREE_DISK_BYTES, 512 * 1024 * 1024)
+
+            # Clamping defensivo en extremos
+            sec.configure_security_limits(max_video_gb=999, min_free_disk_mb=1)
+            self.assertEqual(sec.MAX_VIDEO_SIZE_BYTES, 16 * 1024 * 1024 * 1024)
+            self.assertEqual(sec.MIN_FREE_DISK_BYTES, 64 * 1024 * 1024)
+        finally:
+            sec.MAX_VIDEO_SIZE_BYTES = orig_max
+            sec.MIN_FREE_DISK_BYTES = orig_min
+
+        cfg = self.agent.get_user_config()
+        self.assertEqual(cfg["language"], "es")
+        self.assertTrue(cfg["download_covers"])
+        self.assertTrue(cfg["strict_mp4_security"])
+
+        self.agent.update_user_config(language="en", max_video_gb=8, download_covers=False)
+        self.assertEqual(self.agent.get_user_config()["language"], "en")
+        self.assertEqual(self.agent.get_user_config()["max_video_gb"], 8)
+
+        self.agent.set_episode_watched("Overlord", "Temporada 1", 1, watched=True)
+        self.assertTrue(self.agent.is_episode_watched("Overlord", "Temporada 1", 1))
+        self.agent.clear_watched_history()
+        self.assertFalse(self.agent.is_episode_watched("Overlord", "Temporada 1", 1))
+
+        reset_cfg = self.agent.reset_user_config()
+        self.assertEqual(reset_cfg["language"], "es")
+        self.assertEqual(reset_cfg["max_video_gb"], 4)
+        self.assertTrue(reset_cfg["download_covers"])
+
 
 if __name__ == "__main__":
     unittest.main()

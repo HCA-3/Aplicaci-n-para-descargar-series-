@@ -35,8 +35,19 @@ from anime_downloader.core.downloader import (
     sanitize_filename,
     verify_mp4_integrity,
 )
-from anime_downloader.core.security import SecurityError, validate_safe_directory
+from anime_downloader.core.security import (
+    SecurityError,
+    configure_security_limits,
+    validate_safe_directory,
+)
 from anime_downloader.providers.service import UnifiedAnimeService
+from anime_downloader.ui.i18n import (
+    DEFAULT_LANGUAGE,
+    get_language_code,
+    get_language_label,
+    get_language_labels,
+    tr,
+)
 from anime_downloader.ui.themes import DEFAULT_THEME_NAME, get_theme, get_theme_names
 
 
@@ -140,6 +151,25 @@ class AnimeDownloaderApp:
         user_cfg = self.agent.get_user_config()
         self.destination_dir = os.path.abspath(user_cfg.get("destination_dir") or str(DEFAULT_DOWNLOADS_DIR))
 
+        # Idioma activo y registro dinámico de widgets traducibles (i18n en vivo)
+        self.current_lang = get_language_code(user_cfg.get("language") or DEFAULT_LANGUAGE)
+        self._i18n_bindings = []
+        self.root.title(self._t("window_title"))
+
+        # Aplicar límites de seguridad y almacenamiento configurados por el usuario
+        configure_security_limits(
+            max_video_gb=user_cfg.get("max_video_gb", 4),
+            min_free_disk_mb=user_cfg.get("min_free_disk_mb", 256),
+        )
+
+        # Variables persistentes de configuración avanzada
+        self.var_download_covers = tk.BooleanVar(value=bool(user_cfg.get("download_covers", True)))
+        self.var_auto_check_missing = tk.BooleanVar(value=bool(user_cfg.get("auto_check_missing", True)))
+        self.var_separate_by_genre = tk.BooleanVar(value=bool(user_cfg.get("separate_by_genre", True)))
+        self.var_strict_mp4_security = tk.BooleanVar(value=bool(user_cfg.get("strict_mp4_security", True)))
+        self.var_max_video_gb = tk.StringVar(value=str(user_cfg.get("max_video_gb", 4)))
+        self.var_min_free_disk_mb = tk.StringVar(value=str(user_cfg.get("min_free_disk_mb", 256)))
+
         # Cargar tema guardado (con acento personalizado opcional)
         self.current_theme_name = user_cfg.get("theme") or DEFAULT_THEME_NAME
         if self.current_theme_name not in get_theme_names():
@@ -177,8 +207,11 @@ class AnimeDownloaderApp:
         self._build_ui(user_cfg)
         self._bind_shortcuts()
 
-        # Al iniciar: mostrar conteo de animes en la carpeta, cargar biblioteca y revisar pendientes
-        self.root.after(200, lambda: self.run_startup_inspection(prompt_user=True))
+        # Al iniciar: mostrar conteo de series, cargar biblioteca y (si está activado) revisar faltantes
+        if self.var_auto_check_missing.get():
+            self.root.after(200, lambda: self.run_startup_inspection(prompt_user=True))
+        else:
+            self.root.after(200, self._startup_inventory_only)
 
     def _load_theme_palette(self, theme_name, custom_accent=None):
         p = get_theme(theme_name, custom_accent=custom_accent)
@@ -200,6 +233,61 @@ class AnimeDownloaderApp:
         self.warning_color = p["warning_color"]
         self.warning_hover = p["warning_hover"]
 
+    def _t(self, key, **kwargs):
+        return tr(key, lang=self.current_lang, **kwargs)
+
+    def _bind_i18n(self, widget, key):
+        self._i18n_bindings.append((widget, key))
+        return widget
+
+    def _startup_inventory_only(self):
+        dest = self.folder_var.get().strip() or self.destination_dir
+        inv = self.agent.get_library_inventory(dest)
+        self._refresh_agent_stats_ui(inv)
+        self.refresh_library_tab(inv)
+
+    def apply_language(self, lang_code, save=True, notify=True):
+        """Cambia el idioma de toda la interfaz de escritorio en vivo sin reiniciar."""
+        code = get_language_code(lang_code)
+        self.current_lang = code
+        self.root.title(self._t("window_title"))
+
+        if hasattr(self, "notebook"):
+            tab_keys = ["tab_categories", "tab_search", "tab_library", "tab_agent", "tab_settings"]
+            for idx, tkey in enumerate(tab_keys):
+                if idx < self.notebook.index("end"):
+                    self.notebook.tab(idx, text=self._t(tkey))
+
+        for widget, key in list(self._i18n_bindings):
+            try:
+                if widget.winfo_exists():
+                    widget.config(text=self._t(key))
+            except Exception:
+                pass
+
+        if hasattr(self, "combo_language"):
+            expected_lbl = get_language_label(code)
+            if self.combo_language.get() != expected_lbl:
+                self.combo_language.set(expected_lbl)
+
+        if hasattr(self, "combo_category") and hasattr(self, "quick_genre_frame"):
+            self._rebuild_quick_genre_chips(self.combo_category.get())
+
+        if hasattr(self, "lbl_toast") and not notify:
+            self.lbl_toast.config(text=self._t("footer_shortcuts"), foreground=self.fg_muted)
+
+        if save:
+            self._save_current_settings()
+
+        if notify:
+            self.show_toast(self._t("toast_lang_changed", language=get_language_label(code)), level="success")
+
+    def on_language_selected(self, _event=None):
+        if hasattr(self, "combo_language"):
+            chosen = self.combo_language.get()
+            if chosen:
+                self.apply_language(chosen, save=True, notify=True)
+
     def _add_tooltip(self, widget, text):
         ToolTip(widget, text, self)
 
@@ -210,6 +298,7 @@ class AnimeDownloaderApp:
         self.root.bind("<Control-T>", lambda e: self.cycle_theme())
         self.root.bind("<Control-l>", lambda e: self.clear_logs())
         self.root.bind("<Control-L>", lambda e: self.clear_logs())
+        self.root.bind("<Control-comma>", lambda e: self.notebook.select(4))
         self.root.bind("<F5>", lambda e: self._shortcut_refresh())
 
     def _shortcut_focus_search(self):
@@ -242,7 +331,7 @@ class AnimeDownloaderApp:
         self._toast_after_id = self.root.after(
             duration_ms,
             lambda: self.lbl_toast.config(
-                text="⌨ Atajos: Ctrl+F Buscar • Ctrl+T Cambiar Tema • Ctrl+L Limpiar Log • F5 Actualizar",
+                text=self._t("footer_shortcuts"),
                 foreground=self.fg_muted,
             ),
         )
@@ -258,6 +347,8 @@ class AnimeDownloaderApp:
 
         if hasattr(self, "combo_theme") and self.combo_theme.get() != theme_name:
             self.combo_theme.set(theme_name)
+        if hasattr(self, "combo_theme_settings") and self.combo_theme_settings.get() != theme_name:
+            self.combo_theme_settings.set(theme_name)
 
         if hasattr(self, "log_text"):
             self.log_text.tag_configure("success", foreground=self.success_color)
@@ -271,6 +362,8 @@ class AnimeDownloaderApp:
 
         if hasattr(self, "spin_parallel"):
             self.spin_parallel.config(fg=self.accent_color)
+        if hasattr(self, "spin_parallel_settings"):
+            self.spin_parallel_settings.config(fg=self.accent_color)
 
         if save:
             self._save_current_settings()
@@ -326,6 +419,16 @@ class AnimeDownloaderApp:
         chosen = self.combo_theme.get()
         if chosen:
             self.apply_theme(chosen, custom_accent=None, save=True, notify=True)
+
+    def on_theme_selected_settings(self, _event=None):
+        if hasattr(self, "combo_theme_settings"):
+            chosen = self.combo_theme_settings.get()
+            if chosen:
+                self.apply_theme(chosen, custom_accent=None, save=True, notify=True)
+
+    def reset_custom_accent(self):
+        """Quita el color de acento personalizado y restaura el color original del tema."""
+        self.apply_theme(self.current_theme_name, custom_accent=None, save=True, notify=True)
 
     def pick_custom_accent(self):
         """Abre el selector de color nativo para elegir un color de acento personalizado."""
@@ -452,7 +555,7 @@ class AnimeDownloaderApp:
         style.configure("TNotebook", background=self.bg_color, borderwidth=0, tabmargins=[0, 0, 0, 0])
         style.configure(
             "TNotebook.Tab", background=self.card_alt, foreground=self.fg_muted,
-            font=("Segoe UI", 9, "bold"), padding=[10, 6], borderwidth=0
+            font=("Segoe UI", 9, "bold"), padding=[8, 5], borderwidth=0
         )
         style.map(
             "TNotebook.Tab",
@@ -501,7 +604,10 @@ class AnimeDownloaderApp:
         header_frame = ttk.Frame(main_frame)
         header_frame.pack(fill=tk.X, pady=(0, 8))
 
-        lbl_title = ttk.Label(header_frame, text="🎬 Series & Anime Downloader Pro", style="Title.TLabel")
+        lbl_title = self._bind_i18n(
+            ttk.Label(header_frame, text=self._t("app_header"), style="Title.TLabel"),
+            "app_header",
+        )
         lbl_title.pack(side=tk.LEFT)
 
         # Controles interactivos de Tema y Color en vivo
@@ -528,9 +634,12 @@ class AnimeDownloaderApp:
         self.combo_theme.bind("<<ComboboxSelected>>", self.on_theme_selected)
         self._add_tooltip(self.combo_theme, "Elige entre 8 temas de color (Atajo: Ctrl+T)")
 
-        btn_accent = ttk.Button(
-            theme_box, text="🖌 Color", width=8, style="Secondary.TButton",
-            command=self.pick_custom_accent
+        btn_accent = self._bind_i18n(
+            ttk.Button(
+                theme_box, text=self._t("btn_color"), width=8, style="Secondary.TButton",
+                command=self.pick_custom_accent
+            ),
+            "btn_color",
         )
         btn_accent.pack(side=tk.LEFT)
         self._add_tooltip(btn_accent, "Personalizar el color de acento principal")
@@ -544,7 +653,10 @@ class AnimeDownloaderApp:
         folder_card = ttk.Frame(folder_outer, style="Card.TFrame", padding=(10, 7))
         folder_card.pack(fill=tk.X)
 
-        lbl_dest = ttk.Label(folder_card, text="📁 Destino:", style="Header.TLabel")
+        lbl_dest = self._bind_i18n(
+            ttk.Label(folder_card, text=self._t("lbl_dest"), style="Header.TLabel"),
+            "lbl_dest",
+        )
         lbl_dest.pack(side=tk.LEFT, padx=(0, 6))
 
         self.folder_var = tk.StringVar(value=self.destination_dir)
@@ -557,38 +669,53 @@ class AnimeDownloaderApp:
         self.entry_folder.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4, padx=(0, 8))
         self.entry_folder.bind("<FocusOut>", lambda e: self._save_current_settings())
 
-        btn_browse = ttk.Button(folder_card, text="📂 Examinar", width=11, command=self.choose_folder)
+        btn_browse = self._bind_i18n(
+            ttk.Button(folder_card, text=self._t("btn_browse"), width=11, command=self.choose_folder),
+            "btn_browse",
+        )
         btn_browse.pack(side=tk.LEFT, padx=(0, 5))
-        self._add_tooltip(btn_browse, "Seleccionar la carpeta donde se guardarán tus animes")
+        self._add_tooltip(btn_browse, "Seleccionar la carpeta donde se guardarán tus descargas")
 
-        btn_check_missing_top = ttk.Button(
-            folder_card, text="🔍 Revisar Capítulos", width=18,
-            style="Pending.TButton", command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
+        btn_check_missing_top = self._bind_i18n(
+            ttk.Button(
+                folder_card, text=self._t("btn_check_chapters"), width=18,
+                style="Pending.TButton", command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
+            ),
+            "btn_check_chapters",
         )
         btn_check_missing_top.pack(side=tk.LEFT, padx=(0, 5))
         self._add_tooltip(btn_check_missing_top, "Verifica si faltan episodios y permite descargarlos con el Agente IA")
 
-        btn_organize_quick = ttk.Button(
-            folder_card, text="🧹 Acomodar", width=11,
-            style="Secondary.TButton", command=self.run_agent_organize
+        btn_organize_quick = self._bind_i18n(
+            ttk.Button(
+                folder_card, text=self._t("btn_organize"), width=11,
+                style="Secondary.TButton", command=self.run_agent_organize
+            ),
+            "btn_organize",
         )
         btn_organize_quick.pack(side=tk.LEFT, padx=(0, 5))
         self._add_tooltip(btn_organize_quick, "Organiza por género/temporada y elimina duplicados o archivos dañados")
 
-        btn_open = ttk.Button(
-            folder_card, text="↗ Abrir", width=7,
-            style="Secondary.TButton", command=self.open_destination_folder
+        btn_open = self._bind_i18n(
+            ttk.Button(
+                folder_card, text=self._t("btn_open"), width=7,
+                style="Secondary.TButton", command=self.open_destination_folder
+            ),
+            "btn_open",
         )
         btn_open.pack(side=tk.LEFT, padx=(0, 8))
         self._add_tooltip(btn_open, "Abrir la carpeta de descargas en el Explorador")
 
         # Selector de descargas simultáneas (Paralelismo)
-        ttk.Label(folder_card, text="⚡ Simultáneas:", style="Card.TLabel").pack(side=tk.LEFT, padx=(0, 4))
+        self._bind_i18n(
+            ttk.Label(folder_card, text=self._t("lbl_parallel"), style="Card.TLabel"),
+            "lbl_parallel",
+        ).pack(side=tk.LEFT, padx=(0, 4))
         self.spin_parallel = tk.Spinbox(
             folder_card, from_=1, to=4, font=("Segoe UI", 9, "bold"), width=3,
             bg=self.bg_base, fg=self.accent_color, buttonbackground=self.card_alt,
             relief="flat", highlightthickness=1, highlightbackground=self.card_border,
-            command=self._save_current_settings
+            command=self._sync_parallel_from_top
         )
         self.spin_parallel.delete(0, tk.END)
         self.spin_parallel.insert(0, str(user_cfg.get("parallel_downloads", 2)))
@@ -604,7 +731,7 @@ class AnimeDownloaderApp:
         workspace.columnconfigure(1, weight=1, uniform="maincols")
         workspace.rowconfigure(0, weight=1)
 
-        # --- COLUMNA IZQUIERDA: 4 PESTAÑAS (GÉNERO / BUSCAR / BIBLIOTECA / AGENTE) ---
+        # --- COLUMNA IZQUIERDA: 5 PESTAÑAS (CATEGORÍAS / BUSCAR / BIBLIOTECA / AGENTE / AJUSTES) ---
         left_col = ttk.Frame(workspace)
         left_col.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
 
@@ -615,16 +742,19 @@ class AnimeDownloaderApp:
         tab_search = ttk.Frame(self.notebook)
         tab_library = ttk.Frame(self.notebook)
         tab_agent = ttk.Frame(self.notebook)
+        tab_settings = ttk.Frame(self.notebook)
 
-        self.notebook.add(tab_genre, text="🎭 Categorías")
-        self.notebook.add(tab_search, text="🔍 Buscar")
-        self.notebook.add(tab_library, text="📺 Mi Biblioteca")
-        self.notebook.add(tab_agent, text="🤖 Agente IA")
+        self.notebook.add(tab_genre, text=self._t("tab_categories"))
+        self.notebook.add(tab_search, text=self._t("tab_search"))
+        self.notebook.add(tab_library, text=self._t("tab_library"))
+        self.notebook.add(tab_agent, text=self._t("tab_agent"))
+        self.notebook.add(tab_settings, text=self._t("tab_settings"))
 
         self._build_genre_tab(tab_genre, user_cfg)
         self._build_search_tab(tab_search)
         self._build_library_tab(tab_library)
         self._build_agent_tab(tab_agent)
+        self._build_settings_tab(tab_settings, user_cfg)
 
         # --- COLUMNA DERECHA: PROGRESO Y CONSOLA EN VIVO ---
         right_col = ttk.Frame(workspace)
@@ -643,15 +773,18 @@ class AnimeDownloaderApp:
 
         self.lbl_toast = ttk.Label(
             footer_bar,
-            text="⌨ Atajos: Ctrl+F Buscar • Ctrl+T Cambiar Tema • Ctrl+L Limpiar Log • F5 Actualizar",
+            text=self._t("footer_shortcuts"),
             style="StatusBar.TLabel",
         )
         self.lbl_toast.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        lbl_sec_badge = ttk.Label(
-            footer_bar,
-            text="🛡️ Protección Anti-SSRF & MP4 Guard",
-            style="StatusBar.TLabel",
+        lbl_sec_badge = self._bind_i18n(
+            ttk.Label(
+                footer_bar,
+                text=self._t("footer_security"),
+                style="StatusBar.TLabel",
+            ),
+            "footer_security",
         )
         lbl_sec_badge.pack(side=tk.RIGHT)
 
@@ -663,7 +796,10 @@ class AnimeDownloaderApp:
         card.pack(fill=tk.BOTH, expand=True)
 
         # 1. Selección de Categoría y Subgénero (Anime, Series TV, Cine, Caricaturas, Documentales, Cursos)
-        ttk.Label(card, text="1. Categoría y Género", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("cat_step1"), style="Header.TLabel"),
+            "cat_step1",
+        ).pack(anchor="w", pady=(0, 4))
 
         cat_row = ttk.Frame(card, style="Card.TFrame")
         cat_row.pack(fill=tk.X, pady=(0, 6))
@@ -686,8 +822,11 @@ class AnimeDownloaderApp:
         self.quick_genre_frame.pack(fill=tk.X, pady=(0, 10))
         self._rebuild_quick_genre_chips(DEFAULT_CATEGORY_NAME)
 
-        # 2. Cantidad de Animes
-        ttk.Label(card, text="2. Cantidad de Series Nuevas a Descargar", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        # 2. Cantidad de Títulos
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("cat_step2"), style="Header.TLabel"),
+            "cat_step2",
+        ).pack(anchor="w", pady=(0, 4))
 
         qty_row = ttk.Frame(card, style="Card.TFrame")
         qty_row.pack(fill=tk.X, pady=(0, 10))
@@ -702,50 +841,71 @@ class AnimeDownloaderApp:
         self.spin_count.insert(0, "3")
         self.spin_count.pack(side=tk.LEFT, ipady=2, padx=(0, 8))
 
-        ttk.Label(qty_row, text="Elegir:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 4))
+        self._bind_i18n(
+            ttk.Label(qty_row, text=self._t("cat_choose"), style="CardSub.TLabel"),
+            "cat_choose",
+        ).pack(side=tk.LEFT, padx=(0, 4))
         for preset in [1, 3, 5, 10]:
-            lbl_p = f"{preset} series"
+            lbl_p = f"{preset}x"
             ttk.Button(
-                qty_row, text=lbl_p, width=len(lbl_p) + 1, style="Chip.TButton",
+                qty_row, text=lbl_p, width=max(4, len(lbl_p) + 1), style="Chip.TButton",
                 command=lambda p=preset: self._set_spin_count(p)
             ).pack(side=tk.LEFT, padx=2)
 
         # 3. Opciones de Franquicia y Agente Anti-Duplicados
-        ttk.Label(card, text="3. Franquicias y Protección Anti-Duplicados", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("cat_step3"), style="Header.TLabel"),
+            "cat_step3",
+        ).pack(anchor="w", pady=(0, 4))
 
         opts_box = ttk.Frame(card, style="Inner.TFrame", padding=9)
         opts_box.pack(fill=tk.X, pady=(0, 8))
 
         self.var_all_seasons = tk.BooleanVar(value=user_cfg.get("all_seasons", True))
-        ttk.Checkbutton(
-            opts_box, text="🎬 Descargar todas las temporadas (Temporada 1, 2, 3...)",
-            variable=self.var_all_seasons, command=self._save_current_settings
+        self._bind_i18n(
+            ttk.Checkbutton(
+                opts_box, text=self._t("chk_all_seasons"),
+                variable=self.var_all_seasons, command=self._save_current_settings
+            ),
+            "chk_all_seasons",
         ).pack(anchor="w", pady=(0, 2))
 
         self.var_include_movies = tk.BooleanVar(value=user_cfg.get("include_movies", True))
-        ttk.Checkbutton(
-            opts_box, text="🍿 Incluir películas, OVAs y especiales de la serie",
-            variable=self.var_include_movies, command=self._save_current_settings
+        self._bind_i18n(
+            ttk.Checkbutton(
+                opts_box, text=self._t("chk_include_movies"),
+                variable=self.var_include_movies, command=self._save_current_settings
+            ),
+            "chk_include_movies",
         ).pack(anchor="w", pady=(0, 2))
 
         self.var_agent_skip_existing = tk.BooleanVar(value=user_cfg.get("skip_existing", True))
-        ttk.Checkbutton(
-            opts_box, text="🤖 Agente IA: Evitar animes/capítulos repetidos y auto-acomodar",
-            variable=self.var_agent_skip_existing, command=self._save_current_settings
+        self._bind_i18n(
+            ttk.Checkbutton(
+                opts_box, text=self._t("chk_skip_existing"),
+                variable=self.var_agent_skip_existing, command=self._save_current_settings
+            ),
+            "chk_skip_existing",
         ).pack(anchor="w", pady=(0, 5))
 
-        lbl_struct = ttk.Label(
-            opts_box,
-            text="📂 Estructura: [Carpeta] / [Género] / [Anime] / [Temporada 1, Películas, OVAs, cover.jpg]",
-            style="InnerSub.TLabel",
-            wraplength=420
+        lbl_struct = self._bind_i18n(
+            ttk.Label(
+                opts_box,
+                text=self._t("lbl_struct"),
+                style="InnerSub.TLabel",
+                wraplength=420
+            ),
+            "lbl_struct",
         )
         lbl_struct.pack(anchor="w")
 
         # 4. Botón de Acción Principal
-        self.btn_start_genre = ttk.Button(
-            card, text="🚀 Iniciar Descarga de Categoría Seleccionada",
-            style="Action.TButton", command=self.start_genre_download
+        self.btn_start_genre = self._bind_i18n(
+            ttk.Button(
+                card, text=self._t("btn_start_cat"),
+                style="Action.TButton", command=self.start_genre_download
+            ),
+            "btn_start_cat",
         )
         self.btn_start_genre.pack(fill=tk.X, side=tk.BOTTOM, pady=(4, 0))
 
@@ -765,7 +925,7 @@ class AnimeDownloaderApp:
     def _rebuild_quick_genre_chips(self, cat_name):
         for child in self.quick_genre_frame.winfo_children():
             child.destroy()
-        ttk.Label(self.quick_genre_frame, text="Rápidos:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Label(self.quick_genre_frame, text=self._t("cat_quick"), style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 4))
         quick_list = MEDIA_CATEGORIES.get(cat_name, {}).get("quick_genres", [])[:4]
         for g_quick in quick_list:
             ttk.Button(
@@ -781,11 +941,17 @@ class AnimeDownloaderApp:
         card.pack(fill=tk.BOTH, expand=True)
 
         # 1. Barra de búsqueda multi-categoría
-        ttk.Label(card, text="1. Buscar Series, Anime, Cine, Documentales o Cursos", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("search_step1"), style="Header.TLabel"),
+            "search_step1",
+        ).pack(anchor="w", pady=(0, 4))
 
         search_cat_row = ttk.Frame(card, style="Card.TFrame")
         search_cat_row.pack(fill=tk.X, pady=(0, 6))
-        ttk.Label(search_cat_row, text="Categoría:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 6))
+        self._bind_i18n(
+            ttk.Label(search_cat_row, text=self._t("search_cat_lbl"), style="CardSub.TLabel"),
+            "search_cat_lbl",
+        ).pack(side=tk.LEFT, padx=(0, 6))
         search_cats = ["🌐 Todas las Categorías"] + list(MEDIA_CATEGORIES.keys())
         self.combo_search_cat = ttk.Combobox(
             search_cat_row, values=search_cats, font=("Segoe UI", 8, "bold"), state="readonly"
@@ -805,11 +971,17 @@ class AnimeDownloaderApp:
         self.entry_search.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4, padx=(0, 8))
         self.entry_search.bind("<Return>", lambda e: self.search_individual())
 
-        self.btn_search = ttk.Button(search_row, text="🔍 Buscar", width=10, command=self.search_individual)
+        self.btn_search = self._bind_i18n(
+            ttk.Button(search_row, text=self._t("btn_search"), width=10, command=self.search_individual),
+            "btn_search",
+        )
         self.btn_search.pack(side=tk.RIGHT)
 
         # 2. Lista de resultados con Scrollbar
-        ttk.Label(card, text="2. Resultados Encontrados (clic para ver • doble clic para descargar):", style="CardSub.TLabel").pack(anchor="w", pady=(0, 3))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("search_step2"), style="CardSub.TLabel"),
+            "search_step2",
+        ).pack(anchor="w", pady=(0, 3))
 
         list_frame = ttk.Frame(card, style="Card.TFrame")
         list_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
@@ -834,21 +1006,27 @@ class AnimeDownloaderApp:
         ctrl_box.pack(fill=tk.X, pady=(0, 8))
 
         self.lbl_selected_title = ttk.Label(
-            ctrl_box, text="Realiza una búsqueda y haz clic en un anime.",
+            ctrl_box, text=self._t("search_placeholder"),
             style="Inner.TLabel", font=("Segoe UI", 9, "bold"), wraplength=420
         )
         self.lbl_selected_title.pack(anchor="w", pady=(0, 4))
 
         self.var_search_franchise = tk.BooleanVar(value=True)
-        ttk.Checkbutton(
-            ctrl_box, text="🎬 Incluir todas las temporadas, películas y OVAs de la franquicia",
-            variable=self.var_search_franchise
+        self._bind_i18n(
+            ttk.Checkbutton(
+                ctrl_box, text=self._t("chk_search_franchise"),
+                variable=self.var_search_franchise
+            ),
+            "chk_search_franchise",
         ).pack(anchor="w", pady=(0, 4))
 
         ep_row = ttk.Frame(ctrl_box, style="Inner.TFrame")
         ep_row.pack(fill=tk.X)
 
-        ttk.Label(ep_row, text="Capítulos:", style="Inner.TLabel").pack(side=tk.LEFT, padx=(0, 6))
+        self._bind_i18n(
+            ttk.Label(ep_row, text=self._t("lbl_episodes"), style="Inner.TLabel"),
+            "lbl_episodes",
+        ).pack(side=tk.LEFT, padx=(0, 6))
 
         self.entry_ep_choice = tk.Entry(
             ep_row, font=("Segoe UI", 9, "bold"), width=10, bg=self.bg_base, fg=self.fg_color,
@@ -865,9 +1043,12 @@ class AnimeDownloaderApp:
             ).pack(side=tk.LEFT, padx=2)
 
         # 4. Botón de descarga individual
-        self.btn_download_single = ttk.Button(
-            card, text="⬇ Descargar Anime Seleccionado", style="Action.TButton",
-            command=self.start_single_download, state="disabled"
+        self.btn_download_single = self._bind_i18n(
+            ttk.Button(
+                card, text=self._t("btn_download_single"), style="Action.TButton",
+                command=self.start_single_download, state="disabled"
+            ),
+            "btn_download_single",
         )
         self.btn_download_single.pack(fill=tk.X, side=tk.BOTTOM)
 
@@ -881,20 +1062,32 @@ class AnimeDownloaderApp:
 
         top_lib = ttk.Frame(card, style="Card.TFrame")
         top_lib.pack(fill=tk.X, pady=(0, 4))
-        ttk.Label(top_lib, text="📺 Mi Biblioteca", style="Header.TLabel").pack(side=tk.LEFT)
-        ttk.Button(
-            top_lib, text="🔍 Revisar Faltantes", width=17, style="Pending.TButton",
-            command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
+        self._bind_i18n(
+            ttk.Label(top_lib, text=self._t("lib_title"), style="Header.TLabel"),
+            "lib_title",
+        ).pack(side=tk.LEFT)
+        self._bind_i18n(
+            ttk.Button(
+                top_lib, text=self._t("btn_check_missing"), width=13, style="Pending.TButton",
+                command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
+            ),
+            "btn_check_missing",
         ).pack(side=tk.RIGHT, padx=(4, 0))
-        ttk.Button(
-            top_lib, text="🔄 Actualizar", width=11, style="Chip.TButton",
-            command=lambda: self._shortcut_refresh()
+        self._bind_i18n(
+            ttk.Button(
+                top_lib, text=self._t("btn_refresh"), width=11, style="Chip.TButton",
+                command=lambda: self._shortcut_refresh()
+            ),
+            "btn_refresh",
         ).pack(side=tk.RIGHT)
 
         # Filtro instantáneo en Mi Biblioteca
         filter_row = ttk.Frame(card, style="Card.TFrame")
         filter_row.pack(fill=tk.X, pady=(0, 6))
-        ttk.Label(filter_row, text="🔎 Filtrar:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 5))
+        self._bind_i18n(
+            ttk.Label(filter_row, text=self._t("lbl_filter"), style="CardSub.TLabel"),
+            "lbl_filter",
+        ).pack(side=tk.LEFT, padx=(0, 5))
         self.lib_filter_var = tk.StringVar()
         self.lib_filter_var.trace_add("write", lambda *_: self._apply_library_filter())
         self.entry_lib_filter = tk.Entry(
@@ -928,7 +1121,10 @@ class AnimeDownloaderApp:
         self.listbox_lib_series.config(yscrollcommand=s_scroll.set)
 
         # 2. Lista de episodios de la serie seleccionada
-        ttk.Label(card, text="Capítulos de la serie seleccionada (doble clic para reproducir):", style="CardSub.TLabel").pack(anchor="w", pady=(0, 3))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("lib_eps_hint"), style="CardSub.TLabel"),
+            "lib_eps_hint",
+        ).pack(anchor="w", pady=(0, 3))
 
         eps_frame = ttk.Frame(card, style="Card.TFrame")
         eps_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
@@ -951,24 +1147,36 @@ class AnimeDownloaderApp:
         lib_btns = ttk.Frame(card, style="Card.TFrame")
         lib_btns.pack(fill=tk.X, side=tk.BOTTOM)
 
-        ttk.Button(
-            lib_btns, text="▶ Reproducir", width=12,
-            style="Action.TButton", command=self.play_selected_library_episode
+        self._bind_i18n(
+            ttk.Button(
+                lib_btns, text=self._t("btn_play"), width=12,
+                style="Action.TButton", command=self.play_selected_library_episode
+            ),
+            "btn_play",
         ).pack(side=tk.LEFT, padx=(0, 4))
 
-        ttk.Button(
-            lib_btns, text="⏭ Siguiente", width=12,
-            style="TButton", command=self.play_next_unwatched_episode
+        self._bind_i18n(
+            ttk.Button(
+                lib_btns, text=self._t("btn_next"), width=12,
+                style="TButton", command=self.play_next_unwatched_episode
+            ),
+            "btn_next",
         ).pack(side=tk.LEFT, padx=(0, 4))
 
-        ttk.Button(
-            lib_btns, text="👁 Visto", width=9,
-            style="Secondary.TButton", command=self.toggle_selected_episode_watched
+        self._bind_i18n(
+            ttk.Button(
+                lib_btns, text=self._t("btn_watched"), width=9,
+                style="Secondary.TButton", command=self.toggle_selected_episode_watched
+            ),
+            "btn_watched",
         ).pack(side=tk.LEFT, padx=(0, 4))
 
-        ttk.Button(
-            lib_btns, text="📂 Carpeta", width=10,
-            style="Secondary.TButton", command=self.open_selected_series_folder
+        self._bind_i18n(
+            ttk.Button(
+                lib_btns, text=self._t("btn_series_folder"), width=10,
+                style="Secondary.TButton", command=self.open_selected_series_folder
+            ),
+            "btn_series_folder",
         ).pack(side=tk.LEFT)
 
     def _build_agent_tab(self, parent):
@@ -979,7 +1187,10 @@ class AnimeDownloaderApp:
         card.pack(fill=tk.BOTH, expand=True)
 
         # 1. Cabecera y Métricas del Agente Entrenado
-        ttk.Label(card, text="🤖 Agente Inteligente de Organización y Recomendación", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("agent_title"), style="Header.TLabel"),
+            "agent_title",
+        ).pack(anchor="w", pady=(0, 4))
 
         stats_box = ttk.Frame(card, style="Inner.TFrame", padding=8)
         stats_box.pack(fill=tk.X, pady=(0, 8))
@@ -999,24 +1210,36 @@ class AnimeDownloaderApp:
         self.lbl_agent_sub.pack(anchor="w")
 
         # 2. Botones de Acción Directa del Agente
-        ttk.Label(card, text="Acciones Automáticas del Agente:", style="CardSub.TLabel").pack(anchor="w", pady=(0, 4))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("agent_actions_lbl"), style="CardSub.TLabel"),
+            "agent_actions_lbl",
+        ).pack(anchor="w", pady=(0, 4))
 
         actions_row = ttk.Frame(card, style="Card.TFrame")
         actions_row.pack(fill=tk.X, pady=(0, 6))
 
-        ttk.Button(
-            actions_row, text="🧹 Acomodar y Reparar", width=19,
-            style="Action.TButton", command=self.run_agent_organize
+        self._bind_i18n(
+            ttk.Button(
+                actions_row, text=self._t("btn_agent_organize"), width=19,
+                style="Action.TButton", command=self.run_agent_organize
+            ),
+            "btn_agent_organize",
         ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
-        ttk.Button(
-            actions_row, text="🔍 Revisar Faltantes", width=16,
-            style="Pending.TButton", command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
+        self._bind_i18n(
+            ttk.Button(
+                actions_row, text=self._t("btn_check_missing"), width=13,
+                style="Pending.TButton", command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
+            ),
+            "btn_check_missing",
         ).pack(side=tk.LEFT, padx=(0, 4))
 
-        ttk.Button(
-            actions_row, text="✨ Recomendar", width=13,
-            style="Secondary.TButton", command=self.run_agent_recommendations
+        self._bind_i18n(
+            ttk.Button(
+                actions_row, text=self._t("btn_agent_recommend"), width=13,
+                style="Secondary.TButton", command=self.run_agent_recommendations
+            ),
+            "btn_agent_recommend",
         ).pack(side=tk.LEFT)
 
         # Botón para descargar capítulos pendientes detectados por el Agente
@@ -1027,7 +1250,10 @@ class AnimeDownloaderApp:
         self.btn_agent_pending.pack(fill=tk.X, pady=(0, 8))
 
         # 3. Asistente Conversacional del Agente
-        ttk.Label(card, text="💬 Consulta o Pídele al Agente (en español):", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("agent_ask_lbl"), style="Header.TLabel"),
+            "agent_ask_lbl",
+        ).pack(anchor="w", pady=(0, 4))
 
         ask_row = ttk.Frame(card, style="Card.TFrame")
         ask_row.pack(fill=tk.X, pady=(0, 6))
@@ -1042,7 +1268,10 @@ class AnimeDownloaderApp:
         self.entry_agent_ask.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4, padx=(0, 6))
         self.entry_agent_ask.bind("<Return>", lambda e: self.ask_agent())
 
-        ttk.Button(ask_row, text="Preguntar", width=10, command=self.ask_agent).pack(side=tk.RIGHT)
+        self._bind_i18n(
+            ttk.Button(ask_row, text=self._t("btn_ask"), width=10, command=self.ask_agent),
+            "btn_ask",
+        ).pack(side=tk.RIGHT)
 
         chips_row = ttk.Frame(card, style="Card.TFrame")
         chips_row.pack(fill=tk.X, pady=(0, 6))
@@ -1060,6 +1289,207 @@ class AnimeDownloaderApp:
         )
         self.agent_reply_text.pack(fill=tk.BOTH, expand=True)
 
+    def _build_settings_tab(self, parent, user_cfg):
+        """Pestaña '⚙️ Ajustes' para idioma en vivo, apariencia, descargas, seguridad y mantenimiento."""
+        outer = tk.Frame(parent, bg=self.card_border, padx=1, pady=1)
+        outer.pack(fill=tk.BOTH, expand=True)
+
+        card = ttk.Frame(outer, style="Card.TFrame", padding=10)
+        card.pack(fill=tk.BOTH, expand=True)
+
+        self._bind_i18n(
+            ttk.Label(card, text=self._t("settings_title"), style="Header.TLabel"),
+            "settings_title",
+        ).pack(anchor="w", pady=(0, 6))
+
+        # --- SECCIÓN 1: IDIOMA Y APARIENCIA ---
+        sec1 = ttk.Frame(card, style="Inner.TFrame", padding=8)
+        sec1.pack(fill=tk.X, pady=(0, 6))
+
+        self._bind_i18n(
+            ttk.Label(sec1, text=self._t("sec_lang_theme"), style="Inner.TLabel", font=("Segoe UI", 9, "bold")),
+            "sec_lang_theme",
+        ).pack(anchor="w", pady=(0, 4))
+
+        lang_row = ttk.Frame(sec1, style="Inner.TFrame")
+        lang_row.pack(fill=tk.X, pady=(0, 4))
+
+        self._bind_i18n(
+            ttk.Label(lang_row, text=self._t("lbl_language"), style="Inner.TLabel"),
+            "lbl_language",
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        self.combo_language = ttk.Combobox(
+            lang_row,
+            values=get_language_labels(),
+            font=("Segoe UI", 9, "bold"),
+            state="readonly",
+            width=18,
+        )
+        self.combo_language.set(get_language_label(self.current_lang))
+        self.combo_language.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.combo_language.bind("<<ComboboxSelected>>", self.on_language_selected)
+
+        theme_row = ttk.Frame(sec1, style="Inner.TFrame")
+        theme_row.pack(fill=tk.X)
+
+        self._bind_i18n(
+            ttk.Label(theme_row, text=self._t("lbl_theme"), style="Inner.TLabel"),
+            "lbl_theme",
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        self.combo_theme_settings = ttk.Combobox(
+            theme_row,
+            values=get_theme_names(),
+            font=("Segoe UI", 8, "bold"),
+            state="readonly",
+            width=16,
+        )
+        self.combo_theme_settings.set(self.current_theme_name)
+        self.combo_theme_settings.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        self.combo_theme_settings.bind("<<ComboboxSelected>>", self.on_theme_selected_settings)
+
+        self._bind_i18n(
+            ttk.Button(
+                theme_row, text=self._t("btn_pick_accent"), width=13,
+                style="Secondary.TButton", command=self.pick_custom_accent
+            ),
+            "btn_pick_accent",
+        ).pack(side=tk.LEFT, padx=(0, 3))
+
+        self._bind_i18n(
+            ttk.Button(
+                theme_row, text=self._t("btn_reset_accent"), width=11,
+                style="Chip.TButton", command=self.reset_custom_accent
+            ),
+            "btn_reset_accent",
+        ).pack(side=tk.LEFT)
+
+        # --- SECCIÓN 2: DESCARGAS Y AUTOMATIZACIÓN ---
+        sec2 = ttk.Frame(card, style="Inner.TFrame", padding=8)
+        sec2.pack(fill=tk.X, pady=(0, 6))
+
+        self._bind_i18n(
+            ttk.Label(sec2, text=self._t("sec_downloads"), style="Inner.TLabel", font=("Segoe UI", 9, "bold")),
+            "sec_downloads",
+        ).pack(anchor="w", pady=(0, 4))
+
+        par_row = ttk.Frame(sec2, style="Inner.TFrame")
+        par_row.pack(fill=tk.X, pady=(0, 3))
+
+        self._bind_i18n(
+            ttk.Label(par_row, text=self._t("lbl_cfg_parallel"), style="Inner.TLabel"),
+            "lbl_cfg_parallel",
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        self.spin_parallel_settings = tk.Spinbox(
+            par_row, from_=1, to=4, font=("Segoe UI", 9, "bold"), width=4,
+            bg=self.bg_base, fg=self.accent_color, buttonbackground=self.card_alt,
+            relief="flat", highlightthickness=1, highlightbackground=self.card_border,
+            command=self._sync_parallel_from_settings
+        )
+        self.spin_parallel_settings.delete(0, tk.END)
+        self.spin_parallel_settings.insert(0, str(user_cfg.get("parallel_downloads", 2)))
+        self.spin_parallel_settings.pack(side=tk.LEFT, ipady=1)
+
+        self._bind_i18n(
+            ttk.Checkbutton(
+                sec2, text=self._t("chk_cfg_covers"),
+                variable=self.var_download_covers, command=self._save_current_settings
+            ),
+            "chk_cfg_covers",
+        ).pack(anchor="w", pady=(0, 1))
+
+        self._bind_i18n(
+            ttk.Checkbutton(
+                sec2, text=self._t("chk_cfg_startup"),
+                variable=self.var_auto_check_missing, command=self._save_current_settings
+            ),
+            "chk_cfg_startup",
+        ).pack(anchor="w", pady=(0, 1))
+
+        self._bind_i18n(
+            ttk.Checkbutton(
+                sec2, text=self._t("chk_cfg_sep_genre"),
+                variable=self.var_separate_by_genre, command=self._save_current_settings
+            ),
+            "chk_cfg_sep_genre",
+        ).pack(anchor="w")
+
+        # --- SECCIÓN 3: SEGURIDAD Y ALMACENAMIENTO ---
+        sec3 = ttk.Frame(card, style="Inner.TFrame", padding=8)
+        sec3.pack(fill=tk.X, pady=(0, 6))
+
+        self._bind_i18n(
+            ttk.Label(sec3, text=self._t("sec_security"), style="Inner.TLabel", font=("Segoe UI", 9, "bold")),
+            "sec_security",
+        ).pack(anchor="w", pady=(0, 4))
+
+        self._bind_i18n(
+            ttk.Checkbutton(
+                sec3, text=self._t("chk_cfg_strict_mp4"),
+                variable=self.var_strict_mp4_security, command=self._save_current_settings
+            ),
+            "chk_cfg_strict_mp4",
+        ).pack(anchor="w", pady=(0, 4))
+
+        limits_row = ttk.Frame(sec3, style="Inner.TFrame")
+        limits_row.pack(fill=tk.X)
+
+        self._bind_i18n(
+            ttk.Label(limits_row, text=self._t("lbl_max_gb"), style="InnerSub.TLabel"),
+            "lbl_max_gb",
+        ).pack(side=tk.LEFT, padx=(0, 4))
+
+        self.spin_max_gb = tk.Spinbox(
+            limits_row, from_=1, to=16, textvariable=self.var_max_video_gb,
+            font=("Segoe UI", 8, "bold"), width=4,
+            bg=self.bg_base, fg=self.fg_color, buttonbackground=self.card_alt,
+            relief="flat", highlightthickness=1, highlightbackground=self.card_border,
+        )
+        self.spin_max_gb.pack(side=tk.LEFT, ipady=1, padx=(0, 10))
+
+        self._bind_i18n(
+            ttk.Label(limits_row, text=self._t("lbl_min_disk"), style="InnerSub.TLabel"),
+            "lbl_min_disk",
+        ).pack(side=tk.LEFT, padx=(0, 4))
+
+        self.spin_min_disk = tk.Spinbox(
+            limits_row, from_=64, to=4096, increment=64, textvariable=self.var_min_free_disk_mb,
+            font=("Segoe UI", 8, "bold"), width=5,
+            bg=self.bg_base, fg=self.fg_color, buttonbackground=self.card_alt,
+            relief="flat", highlightthickness=1, highlightbackground=self.card_border,
+        )
+        self.spin_min_disk.pack(side=tk.LEFT, ipady=1)
+
+        # --- BOTONES DE ACCIÓN ---
+        btns_row = ttk.Frame(card, style="Card.TFrame")
+        btns_row.pack(fill=tk.X, side=tk.BOTTOM, pady=(4, 0))
+
+        self._bind_i18n(
+            ttk.Button(
+                btns_row, text=self._t("btn_save_settings"), width=18,
+                style="Action.TButton", command=self.apply_and_save_all_settings
+            ),
+            "btn_save_settings",
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+
+        self._bind_i18n(
+            ttk.Button(
+                btns_row, text=self._t("btn_reset_settings"), width=15,
+                style="Secondary.TButton", command=self.reset_all_settings
+            ),
+            "btn_reset_settings",
+        ).pack(side=tk.LEFT, padx=(0, 4))
+
+        self._bind_i18n(
+            ttk.Button(
+                btns_row, text=self._t("btn_clear_watched"), width=13,
+                style="Pending.TButton", command=self.clear_watched_from_settings
+            ),
+            "btn_clear_watched",
+        ).pack(side=tk.LEFT)
+
     def _build_right_panel(self, parent):
         # 1. Tarjeta de Barras de Progreso Individuales por Descarga
         status_outer = tk.Frame(parent, bg=self.card_border, padx=1, pady=1)
@@ -1071,12 +1501,15 @@ class AnimeDownloaderApp:
         top_status_row = ttk.Frame(status_card, style="Card.TFrame")
         top_status_row.pack(fill=tk.X, pady=(0, 4))
 
-        ttk.Label(top_status_row, text="📊 Descargas Activas (Barras Individuales)", style="Header.TLabel").pack(side=tk.LEFT)
+        self._bind_i18n(
+            ttk.Label(top_status_row, text=self._t("right_active_title"), style="Header.TLabel"),
+            "right_active_title",
+        ).pack(side=tk.LEFT)
         self.lbl_pct_badge = ttk.Label(top_status_row, text="0 activas", style="Card.TLabel", font=("Segoe UI", 8, "bold"))
         self.lbl_pct_badge.pack(side=tk.RIGHT)
 
         self.status_overall = ttk.Label(
-            status_card, text="Estado: Listo para comenzar.",
+            status_card, text=self._t("status_ready"),
             style="Card.TLabel", font=("Segoe UI", 9, "bold"), wraplength=420
         )
         self.status_overall.pack(anchor="w", pady=(0, 6))
@@ -1085,19 +1518,25 @@ class AnimeDownloaderApp:
         self.slots_container = ttk.Frame(status_card, style="Card.TFrame")
         self.slots_container.pack(fill=tk.X, pady=(0, 6))
 
-        self.lbl_no_active_downloads = ttk.Label(
-            self.slots_container,
-            text="Ninguna descarga activa. Cada capítulo mostrará aquí su propia barra de carga.",
-            style="CardSub.TLabel", wraplength=420
+        self.lbl_no_active_downloads = self._bind_i18n(
+            ttk.Label(
+                self.slots_container,
+                text=self._t("no_active_downloads"),
+                style="CardSub.TLabel", wraplength=420
+            ),
+            "no_active_downloads",
         )
         self.lbl_no_active_downloads.pack(anchor="w", pady=4)
 
         ctrl_btns_row = ttk.Frame(status_card, style="Card.TFrame")
         ctrl_btns_row.pack(fill=tk.X)
 
-        self.btn_stop_global = ttk.Button(
-            ctrl_btns_row, text="⏹ Cancelar Descargas",
-            style="Stop.TButton", command=self.stop_download, state="disabled"
+        self.btn_stop_global = self._bind_i18n(
+            ttk.Button(
+                ctrl_btns_row, text=self._t("btn_cancel_downloads"),
+                style="Stop.TButton", command=self.stop_download, state="disabled"
+            ),
+            "btn_cancel_downloads",
         )
         self.btn_stop_global.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
@@ -1117,13 +1556,19 @@ class AnimeDownloaderApp:
         log_header = ttk.Frame(log_card, style="Card.TFrame")
         log_header.pack(fill=tk.X, pady=(0, 5))
 
-        ttk.Label(log_header, text="📝 Registro en Vivo", style="Header.TLabel").pack(side=tk.LEFT)
+        self._bind_i18n(
+            ttk.Label(log_header, text=self._t("log_title"), style="Header.TLabel"),
+            "log_title",
+        ).pack(side=tk.LEFT)
 
         ttk.Button(log_header, text="🗑", width=3, style="Chip.TButton", command=self.clear_logs).pack(side=tk.RIGHT, padx=(2, 0))
         ttk.Button(log_header, text="📋", width=3, style="Chip.TButton", command=self.copy_logs).pack(side=tk.RIGHT, padx=(2, 0))
         ttk.Button(log_header, text="⚠/🛡", width=5, style="Chip.TButton", command=lambda: self.set_log_filter("alerts")).pack(side=tk.RIGHT, padx=(2, 0))
         ttk.Button(log_header, text="✔", width=3, style="Chip.TButton", command=lambda: self.set_log_filter("success")).pack(side=tk.RIGHT, padx=(2, 0))
-        ttk.Button(log_header, text="Todos", width=6, style="Chip.TButton", command=lambda: self.set_log_filter("all")).pack(side=tk.RIGHT, padx=(2, 0))
+        self._bind_i18n(
+            ttk.Button(log_header, text=self._t("log_all"), width=6, style="Chip.TButton", command=lambda: self.set_log_filter("all")),
+            "log_all",
+        ).pack(side=tk.RIGHT, padx=(2, 0))
 
         log_body = ttk.Frame(log_card, style="Card.TFrame")
         log_body.pack(fill=tk.BOTH, expand=True)
@@ -1157,8 +1602,37 @@ class AnimeDownloaderApp:
         except ValueError:
             return 2
 
+    def _sync_parallel_from_top(self):
+        val = str(self._get_parallel_workers())
+        if hasattr(self, "spin_parallel_settings") and self.spin_parallel_settings.get() != val:
+            self.spin_parallel_settings.delete(0, tk.END)
+            self.spin_parallel_settings.insert(0, val)
+        self._save_current_settings()
+
+    def _sync_parallel_from_settings(self):
+        try:
+            val = str(max(1, min(4, int(self.spin_parallel_settings.get()))))
+        except ValueError:
+            val = "2"
+        if hasattr(self, "spin_parallel") and self.spin_parallel.get() != val:
+            self.spin_parallel.delete(0, tk.END)
+            self.spin_parallel.insert(0, val)
+        self._save_current_settings()
+
+    def _get_parsed_security_limits(self):
+        try:
+            max_gb = max(1, min(16, int(float(self.var_max_video_gb.get()))))
+        except (ValueError, TypeError):
+            max_gb = 4
+        try:
+            min_mb = max(64, min(4096, int(float(self.var_min_free_disk_mb.get()))))
+        except (ValueError, TypeError):
+            min_mb = 256
+        return max_gb, min_mb
+
     def _save_current_settings(self):
         dest = self.folder_var.get().strip() or self.destination_dir
+        max_gb, min_mb = self._get_parsed_security_limits()
         self.agent.update_user_config(
             destination_dir=dest,
             parallel_downloads=self._get_parallel_workers(),
@@ -1167,7 +1641,78 @@ class AnimeDownloaderApp:
             skip_existing=self.var_agent_skip_existing.get(),
             theme=self.current_theme_name,
             custom_accent=self.custom_accent,
+            language=self.current_lang,
+            download_covers=self.var_download_covers.get(),
+            auto_check_missing=self.var_auto_check_missing.get(),
+            separate_by_genre=self.var_separate_by_genre.get(),
+            strict_mp4_security=self.var_strict_mp4_security.get(),
+            max_video_gb=max_gb,
+            min_free_disk_mb=min_mb,
         )
+
+    def apply_and_save_all_settings(self):
+        """Aplica límites de seguridad/almacenamiento y guarda toda la configuración."""
+        max_gb, min_mb = self._get_parsed_security_limits()
+        self.var_max_video_gb.set(str(max_gb))
+        self.var_min_free_disk_mb.set(str(min_mb))
+        configure_security_limits(max_video_gb=max_gb, min_free_disk_mb=min_mb)
+        self._sync_parallel_from_settings()
+        self.log(
+            f"⚙️ [Ajustes] Configuración guardada (Idioma: {self.current_lang.upper()} | "
+            f"Máx archivo: {max_gb} GB | Reserva disco: {min_mb} MB | MP4 estricto: {self.var_strict_mp4_security.get()})"
+        )
+        self.show_toast(self._t("toast_settings_saved"), level="success")
+
+    def reset_all_settings(self, confirm=True):
+        """Restaura todas las opciones a los valores predeterminados recomendados."""
+        if confirm and not messagebox.askyesno(
+            self._t("btn_reset_settings"),
+            "¿Restaurar idioma, tema, descargas y seguridad a sus valores por defecto?\n"
+            "(Tus archivos descargados NO serán eliminados.)",
+            parent=self.root,
+        ):
+            return
+
+        defaults = self.agent.reset_user_config()
+        self.destination_dir = os.path.abspath(defaults["destination_dir"])
+        self.folder_var.set(self.destination_dir)
+        self.var_all_seasons.set(defaults["all_seasons"])
+        self.var_include_movies.set(defaults["include_movies"])
+        self.var_agent_skip_existing.set(defaults["skip_existing"])
+        self.var_download_covers.set(defaults["download_covers"])
+        self.var_auto_check_missing.set(defaults["auto_check_missing"])
+        self.var_separate_by_genre.set(defaults["separate_by_genre"])
+        self.var_strict_mp4_security.set(defaults["strict_mp4_security"])
+        self.var_max_video_gb.set(str(defaults["max_video_gb"]))
+        self.var_min_free_disk_mb.set(str(defaults["min_free_disk_mb"]))
+
+        for spin in (self.spin_parallel, getattr(self, "spin_parallel_settings", None)):
+            if spin:
+                spin.delete(0, tk.END)
+                spin.insert(0, str(defaults["parallel_downloads"]))
+
+        configure_security_limits(
+            max_video_gb=defaults["max_video_gb"],
+            min_free_disk_mb=defaults["min_free_disk_mb"],
+        )
+        self.apply_theme(defaults["theme"], custom_accent=None, save=False, notify=False)
+        self.apply_language(defaults["language"], save=False, notify=False)
+        self._save_current_settings()
+        self.log("↺ [Ajustes] Configuración restablecida a valores predeterminados.")
+        self.show_toast(self._t("toast_settings_reset"), level="info")
+
+    def clear_watched_from_settings(self, confirm=True):
+        """Limpia el historial de capítulos marcados como vistos."""
+        if confirm and not messagebox.askyesno(
+            self._t("btn_clear_watched"),
+            "¿Seguro que deseas reiniciar todos los capítulos marcados como '✓ Visto'?",
+            parent=self.root,
+        ):
+            return
+        self.agent.clear_watched_history()
+        self.refresh_library_tab()
+        self.log("🧹 [Ajustes] Historial de capítulos vistos limpiado.")
+        self.show_toast(self._t("toast_watched_cleared"), level="info")
 
     def refresh_library_tab(self, inventory=None):
         """Actualiza la pestaña '📺 Mi Biblioteca' con todos los animes y capítulos descargados."""
@@ -1627,9 +2172,12 @@ class AnimeDownloaderApp:
 
     def run_agent_organize(self):
         dest = self.folder_var.get().strip() or self.destination_dir
+        sep_genre = self.var_separate_by_genre.get()
 
         def worker():
-            rep = self.agent.scan_and_organize_directory(dest, dry_run=False, log_callback=self.log)
+            rep = self.agent.scan_and_organize_directory(
+                dest, dry_run=False, separate_by_genre=sep_genre, log_callback=self.log
+            )
             mb = rep["bytes_saved"] / (1024 * 1024)
             summary = (
                 f"🤖 Organización y verificación MP4 completada:\n"
@@ -1990,13 +2538,14 @@ class AnimeDownloaderApp:
 
             raw_franchise_name = base_anime['title']
             effective_genre_hint = folder_category if is_archive_cat else genre_name
+            sep_genre = self.var_separate_by_genre.get()
             franchise_dir, canonical_franchise, assigned_genre = self.agent.resolve_franchise_directory(
-                raw_franchise_name, dest_dir, genre_hint=effective_genre_hint, separate_by_genre=True
+                raw_franchise_name, dest_dir, genre_hint=effective_genre_hint, separate_by_genre=sep_genre
             )
             safe_franchise = sanitize_filename(canonical_franchise)
 
-            # Descargar portada cover.jpg si está disponible
-            if base_anime.get("image"):
+            # Descargar portada cover.jpg si está activada en Ajustes y disponible
+            if self.var_download_covers.get() and base_anime.get("image"):
                 download_cover_image(base_anime["image"], franchise_dir, session=self.service.session, base_dir=dest_dir)
 
             self.log(f"[{anime_idx}/{total_animes}] 🎬 [{assigned_genre}] {canonical_franchise}")
@@ -2056,7 +2605,9 @@ class AnimeDownloaderApp:
                 )
 
         if not is_cancelled() and skip_existing and not is_archive_cat:
-            self.agent.scan_and_organize_directory(dest_dir, dry_run=False, log_callback=self.log)
+            self.agent.scan_and_organize_directory(
+                dest_dir, dry_run=False, separate_by_genre=self.var_separate_by_genre.get(), log_callback=self.log
+            )
 
         if not is_cancelled():
             self._finish_download("Descargas completadas y organizadas.", cancelled=False, session_id=session_id)
@@ -2209,11 +2760,11 @@ class AnimeDownloaderApp:
         )
 
         franchise_dir, canonical_franchise, assigned_genre = self.agent.resolve_franchise_directory(
-            anime_title, dest_dir, genre_hint=web_genre_hint, separate_by_genre=True
+            anime_title, dest_dir, genre_hint=web_genre_hint, separate_by_genre=self.var_separate_by_genre.get()
         )
         safe_franchise = sanitize_filename(canonical_franchise)
 
-        if anime_item.get("image"):
+        if self.var_download_covers.get() and anime_item.get("image"):
             download_cover_image(anime_item["image"], franchise_dir, session=self.service.session, base_dir=dest_dir)
 
         workers = self._get_parallel_workers()
@@ -2359,8 +2910,13 @@ class AnimeDownloaderApp:
                 if is_cancelled():
                     return False
 
-                # El Agente IA verifica que el archivo descargado exista y sea un MP4 íntegro en disco
-                if ok and verify_mp4_integrity(dest_file):
+                # El Agente IA verifica que el archivo descargado exista y sea un video íntegro en disco
+                integrity_ok = (
+                    verify_mp4_integrity(dest_file)
+                    if self.var_strict_mp4_security.get()
+                    else (os.path.exists(dest_file) and os.path.getsize(dest_file) > 100 * 1024)
+                )
+                if ok and integrity_ok:
                     self._complete_task_bar(task_key, success=True, session_id=session_id)
                     self.agent.register_downloaded_episode(
                         canonical_franchise, subfolder, ep_num, dest_file,

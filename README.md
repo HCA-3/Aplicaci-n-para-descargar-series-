@@ -8,7 +8,8 @@ Aplicación de escritorio en Python con **Agente IA Organizador** y **Seguridad 
 
 - 🖥️ **Interfaz de Escritorio Moderna e Interactiva (Tkinter)**:
   - **8 Temas de Color en Vivo (`🎨`) + Color de Acento Personalizado (`🖌`)**: Cambia al instante entre *Catppuccin Mocha*, *Cyberpunk Neón*, *Tokyo Night*, *Drácula Púrpura*, *Esmeralda Hacker*, *Atardecer Anime*, *Sakura Claro* y *Blanco Minimal* con persistencia automática.
-  - **Interacción fluida**: Tooltips contextuales, notificaciones Toast, filtros instantáneos en Biblioteca y Registro en Vivo, atajos de teclado (`Ctrl+F`, `Ctrl+T`, `Ctrl+L`, `F5`) y pestañas para **🎭 Género**, **🔍 Buscar**, **📺 Mi Biblioteca** y **🤖 Agente IA**.
+  - **Pestaña `⚙️ Ajustes` + Multi-Idioma en Vivo (`🌐`)**: Cambia el idioma de la interfaz al instante entre **🇪🇸 Español**, **🇺🇸 English** y **🇧🇷 Português**, y configura descargas simultáneas, portadas automáticas, revisión al inicio, organización por género/categoría, validación estricta MP4, límites máximos de archivo/disco, restablecimiento a valores por defecto y limpieza de capítulos vistos.
+  - **Interacción fluida**: Tooltips contextuales, notificaciones Toast, filtros instantáneos en Biblioteca y Registro en Vivo, atajos de teclado (`Ctrl+F`, `Ctrl+T`, `Ctrl+,`, `Ctrl+L`, `F5`) y pestañas para **🎭 Categorías**, **🔍 Buscar**, **📺 Biblioteca**, **🤖 Agente IA** y **⚙️ Ajustes**.
   - **Barras de carga individuales** por capítulo con velocímetro (`MB/s`), tiempo restante (`ETA`) y cancelación instantánea.
   - **Descargas paralelas multi-hilo** configurables (1 a 4 capítulos simultáneos).
 - 🤖 **Agente Inteligente Organizador y Anti-Duplicados**:
@@ -67,11 +68,14 @@ anime/
 │       └── ui/                          # Capa de Presentación
 │           ├── __init__.py
 │           ├── desktop.py               # Interfaz de escritorio (Tkinter)
+│           ├── i18n.py                  # Internacionalización en vivo (ES / EN / PT)
+│           ├── themes.py                # 8 temas de color y acentos personalizados
 │           ├── cli.py                   # Interfaz de consola (Rich)
 │           └── web.py                   # Interfaz web (Flask + SSE)
 └── tests/                               # Pruebas unitarias
     ├── __init__.py
-    └── test_architecture.py
+    ├── test_architecture.py
+    └── test_security.py
 ```
 
 ---

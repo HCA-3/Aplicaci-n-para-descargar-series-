@@ -26,10 +26,10 @@ from rich.progress import (
     TransferSpeedColumn,
 )
 
+from anime_downloader.core import security as _sec
 from anime_downloader.core.security import (
     ALLOWED_VIDEO_EXTENSIONS,
     MAX_COVER_SIZE_BYTES,
-    MAX_VIDEO_SIZE_BYTES,
     MIN_VIDEO_SIZE_BYTES,
     SecurityError,
     check_disk_space,
@@ -80,7 +80,7 @@ def verify_mp4_integrity(filepath, min_size_bytes=MIN_VIDEO_SIZE_BYTES):
             return False
 
         size = os.path.getsize(filepath)
-        if size < min_size_bytes or size > MAX_VIDEO_SIZE_BYTES:
+        if size < min_size_bytes or size > _sec.MAX_VIDEO_SIZE_BYTES:
             return False
 
         with open(filepath, "rb") as f:
@@ -176,7 +176,7 @@ def download_with_ytdlp(
         if d.get("status") == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             completed = d.get("downloaded_bytes") or 0
-            if completed > MAX_VIDEO_SIZE_BYTES or total > MAX_VIDEO_SIZE_BYTES:
+            if completed > _sec.MAX_VIDEO_SIZE_BYTES or total > _sec.MAX_VIDEO_SIZE_BYTES:
                 raise yt_dlp.utils.DownloadCancelled("Tamaño máximo de seguridad excedido")
             speed_bps = d.get("speed") or 0
             eta_secs = d.get("eta")
@@ -204,7 +204,7 @@ def download_with_ytdlp(
         "nocheckcertificate": False,
         "restrictfilenames": True,
         "allow_unplayable_formats": False,
-        "max_filesize": MAX_VIDEO_SIZE_BYTES,
+        "max_filesize": _sec.MAX_VIDEO_SIZE_BYTES,
         "retries": 2,
         "fragment_retries": 2,
         "concurrent_fragment_downloads": 3,
@@ -304,7 +304,7 @@ def download_file(
                 _safe_remove(part_file)
             else:
                 existing_bytes = os.path.getsize(part_file)
-                if existing_bytes > MAX_VIDEO_SIZE_BYTES:
+                if existing_bytes > _sec.MAX_VIDEO_SIZE_BYTES:
                     _safe_remove(part_file)
                     existing_bytes = 0
         except Exception:
@@ -348,7 +348,7 @@ def download_file(
             return False
 
         # 3. Validar cuota de tamaño y espacio en disco disponible
-        if total_size > MAX_VIDEO_SIZE_BYTES:
+        if total_size > _sec.MAX_VIDEO_SIZE_BYTES:
             _report_security(
                 security_callback,
                 f"Archivo rechazado: excede el límite máximo seguro ({total_size / (1024**3):.2f} GB).",
@@ -386,8 +386,8 @@ def download_file(
                         return False
 
                 chunk_len = len(chunk)
-                if existing_bytes + chunk_len > MAX_VIDEO_SIZE_BYTES:
-                    _report_security(security_callback, "Descarga abortada: el flujo superó el límite máximo de 4 GB.")
+                if existing_bytes + chunk_len > _sec.MAX_VIDEO_SIZE_BYTES:
+                    _report_security(security_callback, "Descarga abortada: el flujo superó el límite máximo configurado.")
                     f.close()
                     _safe_remove(part_file)
                     return False

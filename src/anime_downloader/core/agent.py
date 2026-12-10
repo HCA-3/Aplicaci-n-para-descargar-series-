@@ -395,15 +395,7 @@ class AnimeOrganizerAgent:
         # 2. Estado de memoria persistente
         self.memory = {
             "version": 2,
-            "user_config": {
-                "destination_dir": str(DEFAULT_DOWNLOADS_DIR),
-                "parallel_downloads": 2,
-                "all_seasons": True,
-                "include_movies": True,
-                "skip_existing": True,
-                "theme": "Catppuccin Mocha",
-                "custom_accent": None,
-            },
+            "user_config": self._default_user_config(),
             "watched_episodes": {},   # norm_fran -> {subfolder: [ep_nums]}
             "known_franchises": {},   # norm_key -> {canonical_name, genre, slugs: [], episodes: {subfolder: [eps]}}
             "custom_aliases": {},     # norm_alias -> canonical_name
@@ -444,8 +436,9 @@ class AnimeOrganizerAgent:
             except Exception:
                 pass
 
-    def get_user_config(self):
-        return self.memory.setdefault("user_config", {
+    @staticmethod
+    def _default_user_config():
+        return {
             "destination_dir": str(DEFAULT_DOWNLOADS_DIR),
             "parallel_downloads": 2,
             "all_seasons": True,
@@ -453,7 +446,30 @@ class AnimeOrganizerAgent:
             "skip_existing": True,
             "theme": "Catppuccin Mocha",
             "custom_accent": None,
-        })
+            "language": "es",
+            "download_covers": True,
+            "auto_check_missing": True,
+            "separate_by_genre": True,
+            "strict_mp4_security": True,
+            "max_video_gb": 4,
+            "min_free_disk_mb": 256,
+        }
+
+    def get_user_config(self):
+        defaults = self._default_user_config()
+        cfg = self.memory.setdefault("user_config", defaults)
+        for k, v in defaults.items():
+            cfg.setdefault(k, v)
+        return cfg
+
+    def reset_user_config(self):
+        self.memory["user_config"] = self._default_user_config()
+        self.save_memory()
+        return self.memory["user_config"]
+
+    def clear_watched_history(self):
+        self.memory["watched_episodes"] = {}
+        self.save_memory()
 
     def update_user_config(self, **kwargs):
         cfg = self.get_user_config()

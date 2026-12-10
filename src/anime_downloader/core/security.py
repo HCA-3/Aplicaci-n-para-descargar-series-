@@ -19,13 +19,24 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-# Límites de seguridad por defecto
+# Límites de seguridad por defecto (ajustables de forma segura desde Configuración)
 MAX_VIDEO_SIZE_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB máx. por archivo de video
 MIN_VIDEO_SIZE_BYTES = 512 * 1024              # 512 KB mín. para considerar video válido
 MAX_COVER_SIZE_BYTES = 5 * 1024 * 1024         # 5 MB máx. para portadas cover.jpg
 MIN_FREE_DISK_BYTES = 256 * 1024 * 1024        # 256 MB de espacio libre mínimo reservado en disco
 MAX_REDIRECTS = 5
 MAX_FILENAME_LENGTH = 140
+
+
+def configure_security_limits(max_video_gb=None, min_free_disk_mb=None):
+    """Ajusta los límites de seguridad en tiempo de ejecución dentro de rangos seguros."""
+    global MAX_VIDEO_SIZE_BYTES, MIN_FREE_DISK_BYTES
+    if max_video_gb is not None:
+        gb = max(1.0, min(16.0, float(max_video_gb)))
+        MAX_VIDEO_SIZE_BYTES = int(gb * 1024 * 1024 * 1024)
+    if min_free_disk_mb is not None:
+        mb = max(64, min(4096, int(min_free_disk_mb)))
+        MIN_FREE_DISK_BYTES = int(mb * 1024 * 1024)
 
 ALLOWED_SCHEMES = {"http", "https"}
 ALLOWED_VIDEO_EXTENSIONS = {".mp4"}
@@ -280,8 +291,10 @@ def validate_download_url(url, resolve_dns=True):
     return clean_url
 
 
-def check_disk_space(target_path, expected_bytes=0, min_free_bytes=MIN_FREE_DISK_BYTES):
+def check_disk_space(target_path, expected_bytes=0, min_free_bytes=None):
     """Comprueba que haya espacio suficiente en disco antes de iniciar la escritura."""
+    if min_free_bytes is None:
+        min_free_bytes = MIN_FREE_DISK_BYTES
     check_dir = target_path if os.path.isdir(target_path) else os.path.dirname(os.path.abspath(target_path))
     os.makedirs(check_dir, exist_ok=True)
     usage = shutil.disk_usage(check_dir)
