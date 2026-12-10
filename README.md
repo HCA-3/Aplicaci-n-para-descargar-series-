@@ -1,6 +1,6 @@
 # 🎬 Series & Anime Downloader Pro — Multi-Categoría
 
-Aplicación de escritorio en Python con **Agente IA Organizador** y **Seguridad Defensiva (AppSec)** para descargar, verificar y organizar series, películas, caricaturas, documentales, cursos educativos y anime desde múltiples proveedores (**JKAnime**, **TioAnime**, **AnimeFLV** e **Internet Archive**), con respaldo universal mediante `yt-dlp`.
+Aplicación de escritorio en Python con **Agente IA Organizador** y **descargas verificadas** para buscar, descargar y organizar series, películas, caricaturas, documentales, cursos educativos y anime desde múltiples proveedores (**JKAnime**, **TioAnime**, **AnimeFLV** e **Internet Archive**), con respaldo universal mediante `yt-dlp`.
 
 ---
 
@@ -8,7 +8,7 @@ Aplicación de escritorio en Python con **Agente IA Organizador** y **Seguridad 
 
 - 🖥️ **Interfaz de Escritorio Moderna e Interactiva (Tkinter)**:
   - **8 Temas de Color en Vivo (`🎨`) + Color de Acento Personalizado (`🖌`)**: Cambia al instante entre *Catppuccin Mocha*, *Cyberpunk Neón*, *Tokyo Night*, *Drácula Púrpura*, *Esmeralda Hacker*, *Atardecer Anime*, *Sakura Claro* y *Blanco Minimal* con persistencia automática.
-  - **Pestaña `⚙️ Ajustes` + Multi-Idioma en Vivo (`🌐`)**: Cambia el idioma de la interfaz al instante entre **🇪🇸 Español**, **🇺🇸 English** y **🇧🇷 Português**, y configura descargas simultáneas, portadas automáticas, revisión al inicio, organización por género/categoría, validación estricta MP4, límites máximos de archivo/disco, restablecimiento a valores por defecto y limpieza de capítulos vistos.
+  - **Pestaña `⚙️ Ajustes` + Multi-Idioma en Vivo (`🌐`)**: Cambia el idioma de la interfaz al instante entre **🇪🇸 Español**, **🇺🇸 English** y **🇧🇷 Português**, y configura descargas simultáneas, portadas automáticas, revisión al inicio, organización por género/categoría, límites de almacenamiento, restablecimiento a valores por defecto y limpieza de capítulos vistos.
   - **Almacenamiento Multi-Disco / Memorias USB (`💾 Discos / Memorias`)**: Vincula múltiples discos externos, memorias USB o carpetas con detección automática de unidades en Windows, índice global anti-duplicados (funciona incluso cuando una memoria USB está desconectada), biblioteca unificada y cambio automático de disco cuando el actual se queda sin espacio.
   - **Interacción fluida**: Tooltips contextuales, notificaciones Toast, filtros instantáneos en Biblioteca y Registro en Vivo, atajos de teclado (`Ctrl+F`, `Ctrl+T`, `Ctrl+,`, `Ctrl+L`, `F5`) y pestañas para **🎭 Categorías**, **🔍 Buscar**, **📺 Biblioteca**, **🤖 Agente IA** y **⚙️ Ajustes**.
   - **Barras de carga individuales** por capítulo con velocímetro (`MB/s`), tiempo restante (`ETA`) y cancelación instantánea.
@@ -24,13 +24,10 @@ Aplicación de escritorio en Python con **Agente IA Organizador** y **Seguridad 
 - 🌐 **Catálogo Multi-Categoría y Multi-Proveedor**:
   - **🎌 Anime (Sub Español)**: *JKAnime*, *TioAnime* y *AnimeFLV* (40+ géneros, franquicias completas, extractores directos + `yt-dlp`).
   - **📺 Series de TV Clásicas, 🎬 Cine y Películas, 🎞️ Dibujos Animados, 🌍 Documentales y Ciencia (NASA/Historia) y 🎓 Cursos Educativos**: Integración directa con la API oficial de **Internet Archive (`archive.org`)** con descargas directas legales en MP4.
-- 🛡️ **Seguridad de Descargas (AppSec)**:
-  - **Anti-SSRF y Redirecciones Seguras**: Validación estricta de esquemas (`http`/`https`) y resolución DNS en cada salto HTTP bloqueando `localhost`, metadatos e IPs privadas/LAN.
-  - **Verificación TLS Estricta**: Certificados validados tanto en descargas HTTP (`verify=True`) como en `yt-dlp` (`nocheckcertificate=False`, `ignoreconfig=True`, `noplaylist=True`).
-  - **Inspección de Magic Bytes y Anti-Malware**: Bloquea ejecutables (`.exe`/PE, ELF, Mach-O, MSI), scripts, HTML, ZIP y PDF disfrazados de `.mp4` o `cover.jpg` desde el primer bloque descargado.
-  - **Confinamiento de Rutas (Anti Path Traversal)**: Bloquea `..`, enlaces simbólicos, spoofing Unicode (RLO `U+202E`), nombres reservados de Windows y carpetas críticas del sistema.
-  - **Protección contra Agotamiento de Disco**: Cuota máxima de archivo (4 GB video / 5 MB portada) y reserva mínima de espacio libre en disco.
-  - **Interfaz Web Protegida**: Renderizado DOM seguro contra XSS y cabeceras HTTP defensivas (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- 🛡️ **Integridad y Protección de Descargas**:
+  - Verificación automática de conexiones, rutas de destino y archivos multimedia descargados antes de guardarlos en tu biblioteca.
+  - Control configurable de espacio disponible en disco y cambio automático entre dispositivos vinculados.
+  - *Nota de seguridad:* Los detalles internos de validación y reglas defensivas no se exponen públicamente en la documentación para preservar la integridad de las descargas seguras.
 
 ---
 
@@ -62,8 +59,8 @@ anime/
 │       ├── core/                        # Capa de Dominio y Negocio
 │       │   ├── __init__.py
 │       │   ├── agent.py                 # Agente IA (Naive Bayes, organizador, anti-duplicados)
-│       │   ├── downloader.py            # Motor HTTP/yt-dlp, integridad MP4, velocidad y ETA
-│       │   └── security.py              # Controles AppSec (anti-SSRF, path guard, magic bytes, TLS)
+│       │   ├── downloader.py            # Motor HTTP/yt-dlp, integridad de video, velocidad y ETA
+│       │   └── security.py              # Módulo interno de protección e integridad de descargas
 │       ├── providers/                   # Capa de Adaptadores de Proveedores Externos
 │       │   ├── __init__.py
 │       │   ├── extractors.py            # Extractores directos de servidores de video
@@ -79,10 +76,9 @@ anime/
 │           ├── themes.py                # 8 temas de color y acentos personalizados
 │           ├── cli.py                   # Interfaz de consola (Rich)
 │           └── web.py                   # Interfaz web (Flask + SSE)
-└── tests/                               # Pruebas unitarias
+└── tests/                               # Pruebas unitarias automatizadas
     ├── __init__.py
-    ├── test_architecture.py
-    └── test_security.py
+    └── test_architecture.py
 ```
 
 ---

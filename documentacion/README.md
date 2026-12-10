@@ -5,10 +5,12 @@
 
 ## Archivos en esta carpeta
 
-- **`Documentacion_Series_Anime_Downloader_Pro_HCA-3.pdf`**: Manual técnico y de usuario completo (características, proveedores, Agente IA, multi-disco/USB, seguridad AppSec, temas/idiomas e instalación) firmado con la marca Git **`@HCA-3`**.
-- **`Arquitectura_Series_Anime_Downloader_Pro_HCA-3.pdf`**: **Documento de Arquitectura de Software (SAD)** en 6 páginas con diagramas vectoriales (Contexto C4, Capas y Pipeline Concurrente), contratos de módulos, modelo de datos (`agent_memory.json` v3), defensa en profundidad (6 anillos AppSec) y decisiones de arquitectura (ADRs 001–006) firmado con **`@HCA-3`**.
+- **`Documentacion_Series_Anime_Downloader_Pro_HCA-3.pdf`**: Manual técnico y de usuario completo (características, proveedores, Agente IA, multi-disco/USB, protección general de descargas, temas/idiomas e instalación) firmado con la marca Git **`@HCA-3`**.
+- **`Arquitectura_Series_Anime_Downloader_Pro_HCA-3.pdf`**: **Documento de Arquitectura de Software (SAD)** en 6 páginas con diagramas vectoriales (Contexto C4, Capas y Pipeline Concurrente), módulos, modelo de datos (`agent_memory.json` v3), lineamientos generales de protección e integridad y decisiones de arquitectura (ADRs) firmado con **`@HCA-3`**.
 - **`generar_pdf.py`**: Script reproducible en Python (`reportlab`) para regenerar el manual general en PDF.
 - **`generar_arquitectura_pdf.py`**: Script reproducible en Python (`reportlab`) para regenerar el documento de arquitectura (SAD) con sus diagramas vectoriales.
+
+> **Nota de privacidad y seguridad:** La documentación pública omite deliberadamente reglas internas, firmas y parámetros internos de seguridad para evitar exponer detalles que puedan comprometer las descargas seguras.
 
 ## Cómo regenerar los PDFs
 
