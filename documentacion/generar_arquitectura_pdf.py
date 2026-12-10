@@ -28,7 +28,6 @@ from reportlab.platypus import (
 # Identidad y marca de autor Git
 GIT_USER = "HCA-3"
 GIT_HANDLE = "@HCA-3"
-GIT_EMAIL = "dscastelblanco82@ucatolica.edu.co"
 GIT_REPO = "https://github.com/HCA-3/Aplicaci-n-para-descargar-series-.git"
 APP_NAME = "Series & Anime Downloader Pro"
 APP_VERSION = "2.0.0"
@@ -255,12 +254,12 @@ def diagram_c4_context():
     _draw_box(d, 0.5 * cm, 1.85 * cm, 3.3 * cm, 1.7 * cm, "Usuario Final", "Desktop / CLI / Web", fill=C_ACCENT)
 
     # Sistema central
-    _draw_box(d, 5.1 * cm, 1.35 * cm, 5.5 * cm, 2.7 * cm, "Series & Anime Downloader Pro", "Agente IA + AppSec + Multi-Disco", fill=C_DARK, border=C_INDIGO)
+    _draw_box(d, 5.1 * cm, 1.35 * cm, 5.5 * cm, 2.7 * cm, "Series & Anime Downloader Pro", "Agente IA + Integridad + Multi-Disco", fill=C_DARK, border=C_INDIGO)
 
     # Sistemas externos a la derecha
     _draw_box(d, 12.1 * cm, 3.85 * cm, 5.2 * cm, 1.1 * cm, "Proveedores de Anime", "JKAnime / TioAnime / AnimeFLV", fill=C_INDIGO)
     _draw_box(d, 12.1 * cm, 2.55 * cm, 5.2 * cm, 1.1 * cm, "Internet Archive API", "Series TV, Cine, Docs, Cursos", fill=C_TEAL)
-    _draw_box(d, 12.1 * cm, 1.25 * cm, 5.2 * cm, 1.1 * cm, "Servidores Video & yt-dlp", "TLS Estricto + Anti-SSRF", fill=C_AMBER)
+    _draw_box(d, 12.1 * cm, 1.25 * cm, 5.2 * cm, 1.1 * cm, "Servidores Video & yt-dlp", "Descargas Verificadas", fill=C_AMBER)
     _draw_box(d, 12.1 * cm, 0.15 * cm, 5.2 * cm, 0.9 * cm, "Discos Locales & Memorias USB", "storage_index + agent_memory.json", fill=C_NAVY)
 
     # Conexiones
@@ -290,10 +289,10 @@ def diagram_layered_architecture():
               "service.py (UnifiedAnimeService + Failover)  •  jkanime.py  •  tioanime.py  •  animeflv.py  •  internet_archive.py  •  extractors.py",
               fill=C_INDIGO)
 
-    # Capa 3: Dominio y Seguridad
+    # Capa 3: Dominio e Integridad
     _draw_box(d, 0.6 * cm, 1.85 * cm, 16.6 * cm, 1.05 * cm,
-              "CAPA DE DOMINIO, AGENTE IA Y SEGURIDAD APPSEC  (src/anime_downloader/core/)",
-              "agent.py (Naive Bayes + Multi-Disco + SHA-256)  •  downloader.py (HTTP/yt-dlp/MP4)  •  security.py (Anti-SSRF/TLS/Magic Bytes)",
+              "CAPA DE DOMINIO, AGENTE IA Y PROTECCIÓN  (src/anime_downloader/core/)",
+              "agent.py (Naive Bayes + Multi-Disco + Dedup)  •  downloader.py (HTTP/yt-dlp/Streaming)  •  security.py (Protección Interna)",
               fill=C_DARK)
 
     # Capa 4: Configuración & Persistencia
@@ -320,8 +319,8 @@ def diagram_download_pipeline():
         ("1. Selección", "Categoría / Buscar", C_ACCENT),
         ("2. Multi-Disco", "Auto-Switch + Dedup", C_INDIGO),
         ("3. Failover", "4 Fuentes + yt-dlp", C_TEAL),
-        ("4. AppSec Guard", "SSRF/TLS/Magic", C_CRIMSON),
-        ("5. Pool 1-4x", "MP4 + storage_index", C_DARK),
+        ("4. Verificación", "Capa de Protección", C_CRIMSON),
+        ("5. Pool 1-4x", "Guardado + Índice", C_DARK),
     ]
     box_w = 3.05 * cm
     gap = 0.45 * cm
@@ -348,7 +347,7 @@ def build_architecture_pdf(output_path):
         bottomMargin=2.0 * cm,
         title=f"Arquitectura de Software (SAD) - {APP_NAME} ({GIT_HANDLE})",
         author=f"{GIT_USER} ({GIT_HANDLE})",
-        subject="Documento de Arquitectura de Software (C4, Capas, Flujos, Modelo de Datos, AppSec y ADRs)",
+        subject="Documento de Arquitectura de Software (C4, Capas, Flujos, Modelo de Datos y ADRs)",
         creator=f"Generador SAD PDF — {GIT_HANDLE}",
     )
 
@@ -366,7 +365,7 @@ def build_architecture_pdf(output_path):
                 Paragraph(
                     "Especificación arquitectónica completa: vistas C4 (contexto, capas y componentes), "
                     "pipeline concurrente de descarga, motor de IA local, persistencia multi-disco online/offline, "
-                    "arquitectura de seguridad defensiva (AppSec) y registro de decisiones (ADRs).",
+                    "lineamientos de protección e integridad y registro de decisiones (ADRs).",
                     styles["cover_sub"],
                 )
             ],
@@ -390,11 +389,11 @@ def build_architecture_pdf(output_path):
 
     meta_rows = [
         ["Autor / Arquitecto (Marca Git)", f"<b>{GIT_USER}</b> ({GIT_HANDLE})"],
-        ["Correo de Contacto", GIT_EMAIL],
         ["Repositorio Oficial", GIT_REPO],
         ["Estilo Arquitectónico", "Arquitectura por Capas (src/ layout) + Adaptadores + Orquestador Failover + Agente IA Local"],
         ["Stack Tecnológico", "Python 3.10+ • Tkinter / Rich / Flask • Requests / BeautifulSoup4 / yt-dlp • ReportLab"],
-        ["Versión y Fecha", f"v{APP_VERSION}  •  {today}  •  17/17 pruebas automatizadas en verde"],
+        ["Política de Documentación", "Pública (detalles y reglas internas de seguridad reservados)"],
+        ["Versión y Fecha", f"v{APP_VERSION}  •  {today}  •  Pruebas automatizadas verificadas"],
     ]
     story.append(make_table(["Atributo", "Especificación"], meta_rows, [5.4 * cm, 12.4 * cm], styles))
     story.append(Spacer(1, 0.55 * cm))
@@ -406,8 +405,8 @@ def build_architecture_pdf(output_path):
         "3. Descomposición de Componentes y Contratos de Módulos (Nivel 3)",
         "4. Pipeline Concurrente de Descarga y Sincronización UI Thread-Safe",
         "5. Modelo de Datos Persistente (agent_memory.json v3) y Esquema Multi-Disco",
-        "6. Arquitectura de Seguridad Defensiva (Defense-in-Depth / AppSec)",
-        "7. Registro de Decisiones de Arquitectura (ADRs 001–006)",
+        "6. Lineamientos de Protección, Integridad y Privacidad",
+        "7. Registro de Decisiones de Arquitectura (ADRs 001–005)",
         "8. Atributos de Calidad, Verificación y Hoja de Ruta v3.0",
     ]:
         story.append(Paragraph(f"• {line}", styles["bullet"]))
@@ -445,8 +444,8 @@ def build_architecture_pdf(output_path):
     story.append(
         make_callout(
             "<b>Regla Arquitectónica de Dependencias:</b> <i>ui/</i> consume <i>providers/service.py</i> y <i>core/</i>; "
-            "<i>providers/</i> depende únicamente de <i>config.py</i> y <i>core/security.py</i>; <i>core/security.py</i> "
-            "es una capa hoja sin dependencias de UI ni proveedores, garantizando auditabilidad y pruebas deterministas.",
+            "<i>providers/</i> depende únicamente de <i>config.py</i> y la capa de protección; <i>core/</i> "
+            "no tiene dependencias de UI ni proveedores, garantizando bajo acoplamiento y pruebas deterministas.",
             styles,
         )
     )
@@ -466,16 +465,16 @@ def build_architecture_pdf(output_path):
     )
     comp_rows = [
         ["config.py", "Configuración", "MEDIA_CATEGORIES (6 categorías), ANIME_GENRES (40+), DEFAULT_DOWNLOADS_DIR, MEMORY_FILE, cabeceras HTTP."],
-        ["core/security.py", "Seguridad AppSec", "validate_download_url(), safe_http_get(), ensure_safe_path(), validate_safe_directory(), has_dangerous_magic_bytes(), is_valid_video_magic(), configure_security_limits(), check_disk_space()."],
-        ["core/downloader.py", "Motor Descarga", "download_file() con streaming validado, download_with_ytdlp() endurecido, download_cover_image(), verify_mp4_integrity(), cálculo de MB/s y ETA."],
-        ["core/agent.py", "Agente IA & Multi-Disco", "NaiveBayesAnimeClassifier, AnimeOrganizerAgent: resolve_franchise_directory(), scan_and_organize_directory(), check_missing_episodes(), add_linked_storage_dir(), find_existing_episode_anywhere(), resolve_best_destination_dir()."],
-        ["providers/service.py", "Orquestador", "UnifiedAnimeService: enruta búsquedas por categoría, aplica failover multi-proveedor (JKAnime → TioAnime → AnimeFLV → yt-dlp) y abort_active_requests()."],
-        ["providers/internet_archive.py", "Adaptador Open Media", "InternetArchiveProvider: consulta oficial advancedsearch.php y metadata/{id}, selecciona el mejor MP4 y portada."],
+        ["core/security.py", "Protección Interna", "Encapsula controles internos de validación de conexiones, rutas locales, espacio en disco e integridad (detalles reservados)."],
+        ["core/downloader.py", "Motor Descarga", "Streaming HTTP/yt-dlp con verificación integrada, descarga de portadas, cálculo de velocidad MB/s y ETA."],
+        ["core/agent.py", "Agente IA & Multi-Disco", "NaiveBayesAnimeClassifier, AnimeOrganizerAgent: resolución de franquicias, organización, faltantes y gestión de discos vinculados."],
+        ["providers/service.py", "Orquestador", "UnifiedAnimeService: enruta búsquedas por categoría, aplica failover multi-proveedor (JKAnime → TioAnime → AnimeFLV → yt-dlp) y cancelación inmediata."],
+        ["providers/internet_archive.py", "Adaptador Open Media", "InternetArchiveProvider: consulta oficial de catálogo abierto, selección de MP4 y portada."],
         ["providers/jkanime.py, tioanime.py, animeflv.py", "Adaptadores Anime", "Scrapers especializados con descubrimiento de franquicias, listas de episodios y extracción de servidores."],
-        ["providers/extractors.py", "Extractores Video", "Resuelve enlaces directos (Mediafire, YourUpload, Mp4upload, Streamtape, Okru, VOE, etc.) usando safe_http_get()."],
+        ["providers/extractors.py", "Extractores Video", "Resuelve enlaces directos de servidores de video utilizando la capa interna de peticiones validadas."],
         ["ui/desktop.py", "GUI Escritorio", "AnimeDownloaderApp (Tkinter): 5 pestañas, barras individuales dinámicas, gestor multi-disco modal, atajos y ToolTips."],
-        ["ui/themes.py & ui/i18n.py", "Temas & Idiomas", "8 temas con contraste automático de acento personalizado; catálogo ES/EN/PT con enlace reactivo _bind_i18n()."],
-        ["ui/cli.py & ui/web.py", "UI Alternas", "Consola interactiva Rich y servidor Flask local con SSE y cabeceras HTTP defensivas."],
+        ["ui/themes.py & ui/i18n.py", "Temas & Idiomas", "8 temas con contraste automático de acento personalizado; catálogo ES/EN/PT con enlace reactivo en vivo."],
+        ["ui/cli.py & ui/web.py", "UI Alternas", "Consola interactiva Rich y servidor web local con eventos en tiempo real (SSE)."],
     ]
     story.append(make_table(["Módulo", "Rol", "Clases / Contratos Principales"], comp_rows, [4.2 * cm, 3.0 * cm, 10.6 * cm], styles))
 
@@ -514,7 +513,7 @@ def build_architecture_pdf(output_path):
         )
     )
     data_rows = [
-        ["user_config", "Configuración activa", "destination_dir, parallel_downloads, theme, custom_accent, language, download_covers, auto_check_missing, separate_by_genre, strict_mp4_security, max_video_gb, min_free_disk_mb, linked_storage_dirs, auto_switch_storage."],
+        ["user_config", "Configuración activa", "Destino principal, hilos paralelos, tema, acento, idioma, portadas, organización por género, límites de almacenamiento y lista de discos vinculados."],
         ["storage_index", "Índice Multi-Disco (v3)", "Mapa por ruta normalizada de cada disco/USB: path, label, last_seen y snapshot de franchises/subfolders/episodios para anti-duplicados offline."],
         ["known_franchises", "Conocimiento de series", "Franquicia canónica, género asignado, slugs conocidos y episodios consolidados para recomendador y búsqueda de faltantes."],
         ["watched_episodes", "Seguimiento biblioteca", "Mapa norm_franquicia → subcarpeta → lista de episodios marcados como vistos (reiniciable desde Ajustes)."],
@@ -526,24 +525,24 @@ def build_architecture_pdf(output_path):
     story.append(PageBreak())
 
     # =========================================================================
-    # SECCIÓN 6 Y 7: SEGURIDAD DEFENSE-IN-DEPTH Y ADRs
+    # SECCIÓN 6 Y 7: PROTECCIÓN E INTEGRIDAD Y ADRs
     # =========================================================================
-    story.append(Paragraph("6. Arquitectura de Seguridad Defensiva (Defense-in-Depth)", styles["h1"]))
+    story.append(Paragraph("6. Lineamientos de Protección, Integridad y Privacidad", styles["h1"]))
     story.append(
         Paragraph(
-            "La frontera de confianza separa los datos no confiables de Internet (HTML, redirecciones HTTP, "
-            "cabeceras, flujos binarios y títulos externos) del sistema de archivos local del usuario. Toda "
-            "operación cruza <b>6 anillos de defensa independientes</b> en <i>core/security.py</i>:",
+            "La arquitectura separa estrictamente los recursos externos de Internet del sistema de archivos "
+            "local del usuario mediante una capa dedicada de protección. Para no comprometer la eficacia de "
+            "las descargas seguras, este documento público describe únicamente los principios arquitectónicos "
+            "de alto nivel y omite deliberadamente reglas, firmas o parámetros internos:",
             styles["body"],
         )
     )
     sec_bullets = [
-        "<b>Anillo 1 — Validación de Red y Anti-SSRF:</b> Validación de esquema (<i>http/https</i>), bloqueo de credenciales embebidas y resolución DNS en cada redirección rechazando IPs privadas, loopback, link-local y metadatos.",
-        "<b>Anillo 2 — Transporte Cifrado Estricto:</b> Verificación TLS obligatoria tanto en <i>requests</i> (<i>verify=True</i>) como en <i>yt-dlp</i> (<i>nocheckcertificate=False</i>, <i>ignoreconfig=True</i>, <i>noplaylist=True</i>).",
-        "<b>Anillo 3 — Inspección de Contenido en Tiempo Real:</b> Validación de <i>Content-Type</i> e inspección de <i>Magic Bytes</i> en el primer chunk (bloquea EXE/PE, ELF, Mach-O, MSI, HTML, ZIP y PDF antes de completar la descarga).",
-        "<b>Anillo 4 — Aislamiento de Rutas:</b> <i>ensure_safe_path()</i> y <i>sanitize_filename_strict()</i> bloquean Path Traversal (<i>..</i>), enlaces simbólicos, spoofing Unicode RLO (U+202E), nombres reservados de Windows y directorios del sistema.",
-        "<b>Anillo 5 — Protección de Recursos:</b> Cuotas configurables por archivo (1–16 GB), portadas (máx. 5 MB) y verificación de espacio libre mínimo (64–4096 MB) con cambio automático a otro disco vinculado.",
-        "<b>Anillo 6 — Seguridad en Interfaz Web:</b> Construcción segura de nodos DOM sin <i>innerHTML</i> vulnerable a XSS y cabeceras HTTP defensivas (<i>X-Content-Type-Options</i>, <i>X-Frame-Options</i>, <i>Referrer-Policy</i>).",
+        "<b>Frontera de Confianza Explícita:</b> Ningún contenido descargado se integra a la biblioteca sin atravesar primero el módulo interno de validación e integridad.",
+        "<b>Aislamiento de Almacenamiento:</b> Todas las escrituras permanecen confinadas a la carpeta destino o a los dispositivos expresamente vinculados por el usuario.",
+        "<b>Protección de Recursos del Equipo:</b> El motor supervisa cuotas configurables de almacenamiento y espacio disponible antes de iniciar cada descarga.",
+        "<b>Privacidad de Datos Locales:</b> El historial del usuario, los dispositivos vinculados y el estado del Agente IA se almacenan exclusivamente en local y se excluyen del repositorio Git.",
+        "<b>Separación de Secretos:</b> El repositorio mantiene reglas estrictas en <i>.gitignore</i> para impedir la subida accidental de credenciales, llaves, cookies o registros locales.",
     ]
     for b in sec_bullets:
         story.append(Paragraph(f"• {b}", styles["bullet"]))
@@ -551,12 +550,11 @@ def build_architecture_pdf(output_path):
 
     story.append(Paragraph("7. Registro de Decisiones de Arquitectura (ADRs)", styles["h1"]))
     adr_rows = [
-        ["ADR-001", "Layout src/ por capas", "Aísla dominio, seguridad, proveedores y UI; evita importaciones implícitas y simplifica empaquetado con pyproject.toml."],
+        ["ADR-001", "Layout src/ por capas", "Aísla dominio, protección interna, proveedores y UI; evita importaciones implícitas y simplifica empaquetado con pyproject.toml."],
         ["ADR-002", "Desktop-first con Tkinter", "Cero dependencias pesadas de navegador embebido, arranque en <1s, soporte nativo de temas en vivo y excelente rendimiento en 1366×768."],
         ["ADR-003", "Failover multi-proveedor + yt-dlp", "Elimina punto único de fallo al combinar JKAnime, TioAnime, AnimeFLV, Internet Archive y respaldo universal con yt-dlp."],
-        ["ADR-004", "Agente IA local (Naive Bayes + SHA-256)", "Privacidad total, funcionamiento offline y velocidad de milisegundos sin requerir claves API ni costos externos."],
+        ["ADR-004", "Agente IA local sin APIs externas", "Privacidad total, funcionamiento offline y organización automática en milisegundos sin requerir claves ni costos externos."],
         ["ADR-005", "Índice storage_index para Multi-USB", "Permite vincular múltiples memorias externas y evitar duplicados incluso cuando una memoria está desconectada."],
-        ["ADR-006", "SecurityError independiente de ValueError", "Evita que bloques except ValueError capturen por accidente alertas de seguridad AppSec (ej. bloqueo de IPs privadas literales)."],
     ]
     story.append(make_table(["ID", "Decisión", "Justificación Arquitectónica"], adr_rows, [2.0 * cm, 4.8 * cm, 11.0 * cm], styles))
 
@@ -567,11 +565,11 @@ def build_architecture_pdf(output_path):
     # =========================================================================
     story.append(Paragraph("8. Atributos de Calidad, Verificación y Hoja de Ruta v3.0", styles["h1"]))
     qa_rows = [
-        ["Seguridad", "100% de descargas HTTP/portadas/yt-dlp bajo core/security.py; 6 pruebas AppSec dedicadas en tests/test_security.py."],
-        ["Confiabilidad", "Failover automático entre proveedores/servidores, verificación de integridad MP4 (ftyp/moov) y 2 pases de rescate."],
-        ["Rendimiento", "Descargas paralelas (1–4 hilos), hash SHA-256 parcial de 192 KB por archivo y GUI reactiva thread-safe."],
+        ["Protección e Integridad", "Todas las descargas atraviesan la capa interna de protección, verificación multimedia y control de almacenamiento."],
+        ["Confiabilidad", "Failover automático entre proveedores/servidores, verificación de archivos descargados y 2 pases de rescate."],
+        ["Rendimiento", "Descargas paralelas (1–4 hilos), indexación rápida de archivos y GUI reactiva thread-safe."],
         ["Usabilidad e i18n", "8 temas en vivo + acento personalizado, 3 idiomas en caliente (ES/EN/PT), barras individuales y atajos de teclado."],
-        ["Mantenibilidad", "Separación limpia por capas, 17 pruebas unitarias automatizadas (unittest) y commits atómicos trazables en Git."],
+        ["Mantenibilidad", "Separación limpia por capas, pruebas unitarias automatizadas (unittest) y commits atómicos trazables en Git."],
     ]
     story.append(make_table(["Atributo", "Evidencia y Mecanismos en la Arquitectura"], qa_rows, [3.6 * cm, 14.2 * cm], styles))
     story.append(Spacer(1, 0.35 * cm))
@@ -581,7 +579,7 @@ def build_architecture_pdf(output_path):
         "<b>Empaquetado Instalable (.exe):</b> Generar ejecutable autónomo para Windows con PyInstaller / Nuitka y firma de integridad SHA-256.",
         "<b>Base de Datos SQLite (opcional):</b> Migrar <i>agent_memory.json</i> a SQLite si la biblioteca supera miles de franquicias para búsquedas indexadas instantáneas.",
         "<b>Sistema de Plugins de Proveedores:</b> Registro dinámico de nuevos conectores de catálogo legal mediante interfaz común <i>BaseMediaProvider</i>.",
-        "<b>Integración Continua (GitHub Actions):</b> Ejecutar automáticamente <i>unittest discover -s tests -v</i> y validación de seguridad en cada push a <i>main</i>.",
+        "<b>Integración Continua (GitHub Actions):</b> Ejecutar automáticamente las pruebas unitarias del proyecto en cada actualización a <i>main</i>.",
     ]:
         story.append(Paragraph(f"• {item}", styles["bullet"]))
 
@@ -589,8 +587,8 @@ def build_architecture_pdf(output_path):
     story.append(
         make_callout(
             f"<b>Certificación Arquitectónica ({GIT_HANDLE}):</b> Este Documento de Arquitectura de Software (SAD) "
-            f"refleja fielmente el estado verificado del repositorio <b>{GIT_REPO}</b> (v{APP_VERSION}, 17/17 pruebas "
-            f"aprobadas). Regenerable en cualquier momento mediante <i>documentacion/generar_arquitectura_pdf.py</i>.",
+            f"refleja fielmente el estado verificado del repositorio <b>{GIT_REPO}</b> (v{APP_VERSION}). "
+            f"Regenerable en cualquier momento mediante <i>documentacion/generar_arquitectura_pdf.py</i>.",
             styles,
             bg=C_GREEN_BG,
             border_col=C_TEAL,
