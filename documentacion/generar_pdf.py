@@ -27,7 +27,6 @@ from reportlab.platypus import (
 # Metadatos de marca del autor Git
 GIT_USER = "HCA-3"
 GIT_HANDLE = "@HCA-3"
-GIT_EMAIL = "dscastelblanco82@ucatolica.edu.co"
 GIT_REPO = "https://github.com/HCA-3/Aplicaci-n-para-descargar-series-.git"
 APP_NAME = "Series & Anime Downloader Pro"
 APP_VERSION = "2.0.0"
@@ -308,7 +307,7 @@ def build_pdf(output_path):
         bottomMargin=2.0 * cm,
         title=f"{APP_NAME} - Documentación Técnica ({GIT_HANDLE})",
         author=f"{GIT_USER} ({GIT_HANDLE})",
-        subject="Documentación de arquitectura, seguridad AppSec, Agente IA y manual de usuario",
+        subject="Documentación técnica, arquitectura modular, Agente IA y manual de usuario",
         creator=f"Generador Oficial PDF — {GIT_HANDLE}",
     )
 
@@ -330,7 +329,7 @@ def build_pdf(output_path):
             [
                 Paragraph(
                     "Aplicación de escritorio multi-categoría en Python con Agente IA Organizador, "
-                    "seguridad defensiva de descargas (AppSec), almacenamiento multi-disco/USB sin duplicados, "
+                    "protección e integridad de descargas, almacenamiento multi-disco/USB sin duplicados, "
                     "temas personalizables e internacionalización en vivo (ES / EN / PT).",
                     styles["cover_sub"],
                 )
@@ -356,11 +355,11 @@ def build_pdf(output_path):
     # Tarjeta de identidad y marca Git
     brand_rows = [
         ["Marca de Usuario Git", f"<b>{GIT_USER}</b>  ({GIT_HANDLE})"],
-        ["Correo de Autor", GIT_EMAIL],
         ["Repositorio GitHub", GIT_REPO],
         ["Versión del Sistema", f"v{APP_VERSION}  (Python 3.10+ • Tkinter / Rich / Flask)"],
         ["Fecha de Generación", fecha_actual],
-        ["Estado de Verificación", "17/17 pruebas unitarias y de seguridad AppSec aprobadas"],
+        ["Política de Divulgación", "Documentación pública (reglas internas de seguridad reservadas)"],
+        ["Estado de Calidad", "Pruebas automatizadas verificadas en verde"],
     ]
     story.append(make_table(["Campo", "Detalle Oficial"], brand_rows, [5.2 * cm, 12.6 * cm], styles))
     story.append(Spacer(1, 0.6 * cm))
@@ -405,7 +404,7 @@ def build_pdf(output_path):
         "3. Catálogo Multi-Categoría y Proveedores de Contenido",
         "4. Agente IA Organizador, Clasificador y Anti-Duplicados",
         "5. Almacenamiento Multi-Disco / Memorias USB (Online y Offline)",
-        "6. Seguridad Defensiva de Descargas (Ingeniería AppSec)",
+        "6. Política de Protección e Integridad de Descargas",
         "7. Interfaz de Escritorio, Temas, Ajustes e Idiomas (i18n)",
         "8. Instalación, Uso, Atajos y Pruebas Automatizadas",
     ]
@@ -424,7 +423,7 @@ def build_pdf(output_path):
             f"de <b>{GIT_HANDLE}</b>, diseñada para buscar, descargar, verificar y organizar automáticamente "
             "series, anime, películas, caricaturas clásicas, documentales y cursos educativos. Combina una "
             "interfaz gráfica moderna en <b>Tkinter</b> (con modo alterno en consola <b>Rich</b> y modo web <b>Flask</b>) "
-            "con un <b>Agente de Inteligencia Artificial</b> local y controles estrictos de <b>seguridad defensiva (AppSec)</b>.",
+            "con un <b>Agente de Inteligencia Artificial</b> local y verificaciones integradas de <b>integridad y protección de descargas</b>.",
             styles["body"],
         )
     )
@@ -432,7 +431,7 @@ def build_pdf(output_path):
         make_callout(
             f"<b>Principios de Diseño ({GIT_HANDLE}):</b> (1) Experiencia desktop ágil con barras de progreso "
             "individuales y cancelación instantánea; (2) Cero archivos repetidos incluso repartidos en varias "
-            "memorias USB o discos externos; (3) Seguridad por defecto contra malware, SSRF y corrupción de video.",
+            "memorias USB o discos externos; (3) Descargas verificadas y protegidas sin exponer detalles internos.",
             styles,
         )
     )
@@ -456,13 +455,13 @@ def build_pdf(output_path):
         ["anime_downloader/config.py", "Configuración central", "Rutas base, cabeceras HTTP, 40+ géneros y 6 categorías multimedia."],
         ["core/agent.py", "Dominio — Agente IA", "Clasificador Naive Bayes, alias de franquicias, organización, SHA-256 e índice multi-disco."],
         ["core/downloader.py", "Dominio — Motor Descarga", "Streaming HTTP/yt-dlp, velocímetro MB/s, ETA, portadas e integridad MP4."],
-        ["core/security.py", "Dominio — Seguridad AppSec", "Anti-SSRF/DNS, TLS estricto, Magic Bytes anti-malware, anti-Path Traversal y cuotas de disco."],
+        ["core/security.py", "Dominio — Protección", "Módulo interno encargado de verificar conexiones, rutas locales e integridad de archivos."],
         ["providers/service.py", "Orquestador Multi-Fuente", "Failover entre JKAnime, TioAnime, AnimeFLV, Internet Archive y yt-dlp."],
         ["providers/*.py", "Adaptadores Externos", "jkanime.py, tioanime.py, animeflv.py, internet_archive.py y extractors.py."],
         ["ui/desktop.py", "Presentación Escritorio", "GUI Tkinter de 5 pestañas, barras individuales, gestor multi-disco y biblioteca."],
         ["ui/themes.py & ui/i18n.py", "Temas e Idiomas", "8 paletas en vivo + acento personalizado y traducción instantánea ES / EN / PT."],
-        ["ui/cli.py & ui/web.py", "Interfaces Alternas", "Consola interactiva (Rich) e interfaz web local segura (Flask + SSE)."],
-        ["tests/", "Calidad y Seguridad", "test_architecture.py y test_security.py (17 pruebas automatizadas)."],
+        ["ui/cli.py & ui/web.py", "Interfaces Alternas", "Consola interactiva (Rich) e interfaz web local (Flask + SSE)."],
+        ["tests/", "Calidad", "Pruebas unitarias automatizadas para arquitectura, dominio y descargas."],
         ["documentacion/", "Documentación Oficial", "Manual PDF firmado (@HCA-3), script generador reproducible y guía rápida."],
     ]
     story.append(make_table(["Módulo / Carpeta", "Capa", "Responsabilidad Principal"], arch_rows, [4.8 * cm, 3.6 * cm, 9.4 * cm], styles))
@@ -526,7 +525,7 @@ def build_pdf(output_path):
     )
     storage_rows = [
         ["Detección de Unidades", "Detecta automáticamente memorias USB, discos externos y locales en Windows mostrando etiqueta y GB libres/totales."],
-        ["Vinculación Segura", "Valida cada carpeta con validate_safe_directory() y la indexa inmediatamente en storage_index."],
+        ["Vinculación Segura", "Valida cada carpeta seleccionada antes de vincularla y la indexa inmediatamente en storage_index."],
         ["Anti-Duplicados Online", "Al descargar en un disco nuevo, revisa en vivo todos los discos vinculados conectados antes de bajar cada serie o capítulo."],
         ["Anti-Duplicados Offline", "Conserva en storage_index el inventario de memorias desconectadas: si retiras la USB #1 y conectas la USB #2, nunca repetirá capítulos ya guardados en la USB #1."],
         ["Cambio Automático de Disco", "Si el disco activo se queda sin espacio libre o se desconecta, cambia automáticamente al disco vinculado conectado con mayor espacio disponible."],
@@ -536,25 +535,26 @@ def build_pdf(output_path):
     story.append(Spacer(1, 0.3 * cm))
 
     # =========================================================================
-    # SECCIÓN 6: SEGURIDAD APPSEC
+    # SECCIÓN 6: POLÍTICA DE PROTECCIÓN E INTEGRIDAD DE DESCARGAS
     # =========================================================================
-    story.append(Paragraph("6. Seguridad Defensiva de Descargas (Ingeniería AppSec)", styles["h1"]))
+    story.append(Paragraph("6. Política de Protección e Integridad de Descargas", styles["h1"]))
     story.append(
         Paragraph(
-            "Cada descarga HTTP, portada e invocación de <i>yt-dlp</i> atraviesa controles defensivos "
-            "implementados en <b>core/security.py</b> y verificados por pruebas automatizadas en <b>tests/test_security.py</b>:",
+            "El motor de descargas incorpora controles internos activos para proteger el equipo del usuario "
+            "y garantizar archivos multimedia íntegros. Por buenas prácticas de seguridad operativa, los "
+            "mecanismos internos, reglas y firmas de validación se mantienen encapsulados en el código y no "
+            "se divulgan en la documentación pública:",
             styles["body"],
         )
     )
     sec_rows = [
-        ["Anti-SSRF y Redirecciones", "Solo permite http/https; resuelve DNS en cada salto bloqueando localhost, 127.0.0.1, redes LAN privadas, IPv6 link-local y metadatos cloud (169.254.169.254)."],
-        ["Verificación TLS Estricta", "Certificados HTTPS validados siempre (verify=True en requests y nocheckcertificate=False, ignoreconfig=True, noplaylist=True en yt-dlp)."],
-        ["Inspección Magic Bytes", "Bloquea desde el primer bloque descargado ejecutables PE/EXE (MZ), ELF, Mach-O, scripts (#!), HTML, ZIP y PDF disfrazados de .mp4 o .jpg."],
-        ["Confinamiento de Rutas", "Previene Path Traversal (..), enlaces simbólicos, caracteres Unicode RLO (U+202E), nombres reservados de Windows (CON, NUL, PRN) y carpetas del sistema."],
-        ["Cuotas y Espacio Libre", "Límite configurable de tamaño máximo por archivo (1–16 GB, por defecto 4 GB) y reserva mínima de disco libre (64–4096 MB, por defecto 256 MB)."],
-        ["Protección Web (Flask)", "Renderizado DOM sin innerHTML inseguro contra XSS y cabeceras HTTP defensivas (X-Content-Type-Options, X-Frame-Options, Referrer-Policy)."],
+        ["Conexiones Verificadas", "Las descargas operan únicamente sobre conexiones web cifradas y validadas automáticamente antes de transferir datos."],
+        ["Integridad Multimedia", "Cada video y portada se verifica durante y después de la descarga para descartar archivos corruptos o inesperados."],
+        ["Rutas Locales Seguras", "Los nombres de archivos y directorios se normalizan automáticamente para mantener las descargas dentro de las carpetas elegidas."],
+        ["Control de Almacenamiento", "El usuario puede configurar límites de tamaño por archivo y reserva de espacio libre desde la pestaña Ajustes."],
+        ["Privacidad Local", "El historial, las preferencias y el índice multi-disco permanecen únicamente en el equipo del usuario (excluidos de Git)."],
     ]
-    story.append(make_table(["Control AppSec", "Protección Implementada"], sec_rows, [4.5 * cm, 13.3 * cm], styles))
+    story.append(make_table(["Principio", "Garantía para el Usuario"], sec_rows, [4.5 * cm, 13.3 * cm], styles))
     story.append(PageBreak())
 
     # =========================================================================
@@ -574,7 +574,7 @@ def build_pdf(output_path):
         ["Buscar", "Búsqueda unificada por título en todas las categorías o filtrada, con indicador de series ya descargadas (online u offline)."],
         ["Biblioteca", "Explora tu colección en todos los discos conectados, filtra en tiempo real, reproduce episodios y marca capítulos vistos."],
         ["Agente IA", "Métricas de duplicados evitados, organización con 1 clic, revisión de faltantes, recomendador y chat conversacional."],
-        ["Ajustes (Ctrl+,)", "Idioma en vivo (ES/EN/PT), 8 temas + color de acento, descargas paralelas (1–4), portadas, MP4 guard, límites GB/MB y gestor de discos USB."],
+        ["Ajustes (Ctrl+,)", "Idioma en vivo (ES/EN/PT), 8 temas + color de acento, descargas paralelas (1–4), portadas, límites de espacio y gestor de discos USB."],
     ]
     story.append(make_table(["Pestaña", "Funcionalidad Principal"], ui_rows, [3.6 * cm, 14.2 * cm], styles))
     story.append(Spacer(1, 0.25 * cm))
