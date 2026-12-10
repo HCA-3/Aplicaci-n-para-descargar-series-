@@ -1,0 +1,26 @@
+# Entorno virtual de Python
+.venv/
+venv/
+env/
+
+# Caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Descargas, videos y archivos temporales
+descargas/
+*.mp4
+*.mkv
+*.part
+*.ytdlp.*
+cover.jpg
+
+# Memoria y configuración local del usuario
+agent_memory.json
+
+# Archivos de sistema / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
