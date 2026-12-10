@@ -20,7 +20,7 @@ import threading
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import colorchooser, filedialog, messagebox, ttk
 
 from anime_downloader.config import ANIME_GENRES, DEFAULT_DOWNLOADS_DIR
 from anime_downloader.core.agent import AnimeOrganizerAgent
@@ -32,6 +32,65 @@ from anime_downloader.core.downloader import (
 )
 from anime_downloader.core.security import SecurityError, validate_safe_directory
 from anime_downloader.providers.service import UnifiedAnimeService
+from anime_downloader.ui.themes import DEFAULT_THEME_NAME, get_theme, get_theme_names
+
+
+class ToolTip:
+    """Tooltip interactivo ligero que adopta los colores del tema activo."""
+
+    def __init__(self, widget, text, app_ref):
+        self.widget = widget
+        self.text = text
+        self.app_ref = app_ref
+        self.tip_win = None
+        self._after_id = None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _event=None):
+        self._cancel()
+        self._after_id = self.widget.after(380, self._show)
+
+    def _cancel(self):
+        if self._after_id:
+            try:
+                self.widget.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
+
+    def _show(self):
+        if self.tip_win or not self.widget.winfo_exists():
+            return
+        x = self.widget.winfo_rootx() + 12
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
+        self.tip_win = tw = tk.Toplevel(self.widget)
+        tw.wm_overrideredirect(True)
+        tw.wm_geometry(f"+{x}+{y}")
+        tw.attributes("-topmost", True)
+        frame = tk.Frame(tw, bg=self.app_ref.card_border, padx=1, pady=1)
+        frame.pack()
+        lbl = tk.Label(
+            frame,
+            text=self.text,
+            bg=self.app_ref.card_alt,
+            fg=self.app_ref.fg_color,
+            font=("Segoe UI", 8),
+            padx=8,
+            pady=4,
+            justify=tk.LEFT,
+        )
+        lbl.pack()
+
+    def _hide(self, _event=None):
+        self._cancel()
+        if self.tip_win:
+            try:
+                self.tip_win.destroy()
+            except Exception:
+                pass
+            self.tip_win = None
 
 
 def get_work_area():
@@ -71,26 +130,19 @@ class AnimeDownloaderApp:
         self.root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
         self.root.minsize(900, 560)
 
-        # Paleta de colores Dark Theme (Catppuccin Mocha)
-        self.bg_base = "#11111b"
-        self.bg_color = "#181825"
-        self.card_color = "#1e1e2e"
-        self.card_alt = "#252538"
-        self.card_border = "#313244"
-        self.fg_color = "#cdd6f4"
-        self.fg_muted = "#a6adc8"
-        self.accent_color = "#89b4fa"
-        self.accent_hover = "#b4befe"
-        self.success_color = "#a6e3a1"
-        self.danger_color = "#f38ba8"
-        self.warning_color = "#f9e2af"
-
-        self.root.configure(bg=self.bg_color)
-
         # Inicializar Agente Inteligente, Configuración Persistente y Servicio Multi-Fuente
         self.agent = AnimeOrganizerAgent()
         user_cfg = self.agent.get_user_config()
-        self.destination_dir = os.path.abspath(user_cfg.get("destination_dir") or "descargas")
+        self.destination_dir = os.path.abspath(user_cfg.get("destination_dir") or str(DEFAULT_DOWNLOADS_DIR))
+
+        # Cargar tema guardado (con acento personalizado opcional)
+        self.current_theme_name = user_cfg.get("theme") or DEFAULT_THEME_NAME
+        if self.current_theme_name not in get_theme_names():
+            self.current_theme_name = DEFAULT_THEME_NAME
+        self.custom_accent = user_cfg.get("custom_accent")
+        self._load_theme_palette(self.current_theme_name, self.custom_accent)
+
+        self.root.configure(bg=self.bg_color)
 
         self.service = UnifiedAnimeService(agent=self.agent)
 
@@ -101,30 +153,200 @@ class AnimeDownloaderApp:
         self.pending_episodes_queue = []
         self.task_bars = {}  # task_key -> {"frame", "lbl_title", "lbl_stats", "bar"}
 
+        # Historial estructurado de logs para filtrado interactivo
+        self.log_history = []  # [(timestamp, message, tag), ...]
+        self.active_log_filter = "all"
+        self._toast_after_id = None
+
         # Estado de búsqueda individual y de Mi Biblioteca
         self.individual_results = []
         self.individual_selected = None
         self.individual_episodes = []
 
         self.library_animes = []
+        self.filtered_library_animes = []
         self.selected_lib_anime = None
         self.selected_lib_episodes = []  # [(subfolder, ep_num, filepath), ...]
 
         self._apply_styles()
         self._build_ui(user_cfg)
+        self._bind_shortcuts()
 
         # Al iniciar: mostrar conteo de animes en la carpeta, cargar biblioteca y revisar pendientes
         self.root.after(200, lambda: self.run_startup_inspection(prompt_user=True))
+
+    def _load_theme_palette(self, theme_name, custom_accent=None):
+        p = get_theme(theme_name, custom_accent=custom_accent)
+        self.theme_palette = p
+        self.bg_base = p["bg_base"]
+        self.bg_color = p["bg_color"]
+        self.card_color = p["card_color"]
+        self.card_alt = p["card_alt"]
+        self.card_border = p["card_border"]
+        self.fg_color = p["fg_color"]
+        self.fg_muted = p["fg_muted"]
+        self.accent_color = p["accent_color"]
+        self.accent_hover = p["accent_hover"]
+        self.accent_fg = p["accent_fg"]
+        self.success_color = p["success_color"]
+        self.success_hover = p["success_hover"]
+        self.danger_color = p["danger_color"]
+        self.danger_hover = p["danger_hover"]
+        self.warning_color = p["warning_color"]
+        self.warning_hover = p["warning_hover"]
+
+    def _add_tooltip(self, widget, text):
+        ToolTip(widget, text, self)
+
+    def _bind_shortcuts(self):
+        self.root.bind("<Control-f>", lambda e: self._shortcut_focus_search())
+        self.root.bind("<Control-F>", lambda e: self._shortcut_focus_search())
+        self.root.bind("<Control-t>", lambda e: self.cycle_theme())
+        self.root.bind("<Control-T>", lambda e: self.cycle_theme())
+        self.root.bind("<Control-l>", lambda e: self.clear_logs())
+        self.root.bind("<Control-L>", lambda e: self.clear_logs())
+        self.root.bind("<F5>", lambda e: self._shortcut_refresh())
+
+    def _shortcut_focus_search(self):
+        self.notebook.select(1)
+        self.entry_search.focus_set()
+        self.entry_search.select_range(0, tk.END)
+
+    def _shortcut_refresh(self):
+        self._refresh_agent_stats_ui()
+        self.refresh_library_tab()
+        self.show_toast("🔄 Biblioteca y estadísticas actualizadas.", level="info")
+
+    def show_toast(self, message, level="info", duration_ms=3200):
+        """Muestra una notificación interactiva no bloqueante en la barra inferior."""
+        if not hasattr(self, "lbl_toast"):
+            return
+        color_map = {
+            "info": self.accent_color,
+            "success": self.success_color,
+            "warn": self.warning_color,
+            "error": self.danger_color,
+        }
+        fg = color_map.get(level, self.accent_color)
+        self.lbl_toast.config(text=message, foreground=fg)
+        if self._toast_after_id:
+            try:
+                self.root.after_cancel(self._toast_after_id)
+            except Exception:
+                pass
+        self._toast_after_id = self.root.after(
+            duration_ms,
+            lambda: self.lbl_toast.config(
+                text="⌨ Atajos: Ctrl+F Buscar • Ctrl+T Cambiar Tema • Ctrl+L Limpiar Log • F5 Actualizar",
+                foreground=self.fg_muted,
+            ),
+        )
+
+    def apply_theme(self, theme_name, custom_accent=None, save=True, notify=True):
+        """Aplica un tema de color completo en vivo a toda la aplicación sin reiniciar."""
+        self.current_theme_name = theme_name
+        self.custom_accent = custom_accent
+        self._load_theme_palette(theme_name, custom_accent=custom_accent)
+        self._apply_styles()
+        self.root.configure(bg=self.bg_color)
+        self._retheme_tk_widgets(self.root)
+
+        if hasattr(self, "combo_theme") and self.combo_theme.get() != theme_name:
+            self.combo_theme.set(theme_name)
+
+        if hasattr(self, "log_text"):
+            self.log_text.tag_configure("success", foreground=self.success_color)
+            self.log_text.tag_configure("error", foreground=self.danger_color)
+            self.log_text.tag_configure("warn", foreground=self.warning_color)
+            self.log_text.tag_configure("accent", foreground=self.accent_color)
+            self.log_text.tag_configure("muted", foreground=self.fg_muted)
+
+        if hasattr(self, "agent_reply_text"):
+            self.agent_reply_text.config(fg=self.success_color)
+
+        if hasattr(self, "spin_parallel"):
+            self.spin_parallel.config(fg=self.accent_color)
+
+        if save:
+            self._save_current_settings()
+
+        if notify:
+            accent_note = f" + acento {custom_accent}" if custom_accent else ""
+            self.show_toast(f"🎨 Tema aplicado: {theme_name}{accent_note}", level="success")
+
+    def _retheme_tk_widgets(self, widget):
+        """Actualiza recursivamente todos los widgets nativos tk.* al cambiar de tema."""
+        for child in widget.winfo_children():
+            cls = child.winfo_class()
+            try:
+                if cls == "Frame":
+                    # Los tk.Frame usados como borde exterior de tarjetas usan card_border
+                    child.config(bg=self.card_border)
+                elif cls == "Entry":
+                    child.config(
+                        bg=self.bg_base,
+                        fg=self.fg_color,
+                        insertbackground=self.fg_color,
+                        highlightbackground=self.card_border,
+                        highlightcolor=self.accent_color,
+                    )
+                elif cls == "Spinbox":
+                    child.config(
+                        bg=self.bg_base,
+                        fg=self.fg_color,
+                        buttonbackground=self.card_alt,
+                        insertbackground=self.fg_color,
+                        highlightbackground=self.card_border,
+                    )
+                elif cls == "Listbox":
+                    child.config(
+                        bg=self.bg_base,
+                        fg=self.fg_color,
+                        selectbackground=self.accent_color,
+                        selectforeground=self.accent_fg,
+                        highlightbackground=self.card_border,
+                    )
+                elif cls == "Text":
+                    child.config(
+                        bg=self.bg_base,
+                        fg=self.fg_color,
+                        insertbackground=self.fg_color,
+                        highlightbackground=self.card_border,
+                    )
+            except Exception:
+                pass
+            self._retheme_tk_widgets(child)
+
+    def on_theme_selected(self, _event=None):
+        chosen = self.combo_theme.get()
+        if chosen:
+            self.apply_theme(chosen, custom_accent=None, save=True, notify=True)
+
+    def pick_custom_accent(self):
+        """Abre el selector de color nativo para elegir un color de acento personalizado."""
+        _, hex_color = colorchooser.askcolor(
+            color=self.accent_color,
+            title="🎨 Elige tu color de acento personalizado",
+            parent=self.root,
+        )
+        if hex_color:
+            self.apply_theme(self.current_theme_name, custom_accent=hex_color.lower(), save=True, notify=True)
+
+    def cycle_theme(self):
+        """Alterna al siguiente tema disponible (atajo Ctrl+T)."""
+        names = get_theme_names()
+        idx = (names.index(self.current_theme_name) + 1) % len(names) if self.current_theme_name in names else 0
+        self.apply_theme(names[idx], custom_accent=None, save=True, notify=True)
 
     def _apply_styles(self):
         style = ttk.Style()
         style.theme_use("clam")
 
-        # Configuración oscura para el menú desplegable del Combobox
+        # Configuración de colores para el menú desplegable del Combobox
         self.root.option_add("*TCombobox*Listbox*Background", self.card_alt)
         self.root.option_add("*TCombobox*Listbox*Foreground", self.fg_color)
         self.root.option_add("*TCombobox*Listbox*selectBackground", self.accent_color)
-        self.root.option_add("*TCombobox*Listbox*selectForeground", self.bg_base)
+        self.root.option_add("*TCombobox*Listbox*selectForeground", self.accent_fg)
         self.root.option_add("*TCombobox*Listbox*Font", ("Segoe UI", 9))
 
         # Contenedores
@@ -141,12 +363,13 @@ class AnimeDownloaderApp:
         style.configure("Sub.TLabel", font=("Segoe UI", 9), foreground=self.fg_muted, background=self.bg_color)
         style.configure("CardSub.TLabel", font=("Segoe UI", 8), foreground=self.fg_muted, background=self.card_color)
         style.configure("InnerSub.TLabel", font=("Segoe UI", 8), foreground=self.fg_muted, background=self.card_alt)
-        style.configure("Badge.TLabel", font=("Segoe UI", 9, "bold"), foreground=self.success_color, background=self.card_color, padding=(10, 4))
+        style.configure("Badge.TLabel", font=("Segoe UI", 8, "bold"), foreground=self.success_color, background=self.card_color, padding=(8, 4))
+        style.configure("StatusBar.TLabel", font=("Segoe UI", 8), foreground=self.fg_muted, background=self.card_color, padding=(8, 3))
 
         # Botones
         style.configure(
             "TButton", font=("Segoe UI", 9, "bold"), padding=(9, 5),
-            background=self.accent_color, foreground=self.bg_base, borderwidth=0
+            background=self.accent_color, foreground=self.accent_fg, borderwidth=0
         )
         style.map(
             "TButton",
@@ -162,12 +385,12 @@ class AnimeDownloaderApp:
 
         style.configure(
             "Pending.TButton", font=("Segoe UI", 9, "bold"), padding=(8, 5),
-            background=self.warning_color, foreground=self.bg_base, borderwidth=0
+            background=self.warning_color, foreground="#11111b", borderwidth=0
         )
         style.map(
             "Pending.TButton",
-            background=[("active", "#fae3b0"), ("disabled", self.card_alt)],
-            foreground=[("disabled", "#585b70")]
+            background=[("active", self.warning_hover), ("disabled", self.card_alt)],
+            foreground=[("disabled", self.fg_muted)]
         )
 
         style.configure(
@@ -177,27 +400,27 @@ class AnimeDownloaderApp:
         style.map(
             "Chip.TButton",
             background=[("active", self.accent_color)],
-            foreground=[("active", self.bg_base)]
+            foreground=[("active", self.accent_fg)]
         )
 
         style.configure(
             "Action.TButton", font=("Segoe UI", 10, "bold"),
-            background=self.success_color, foreground=self.bg_base, padding=(12, 8), borderwidth=0
+            background=self.success_color, foreground="#11111b", padding=(12, 8), borderwidth=0
         )
         style.map(
             "Action.TButton",
-            background=[("active", "#94e2d5"), ("disabled", self.card_border)],
+            background=[("active", self.success_hover), ("disabled", self.card_border)],
             foreground=[("disabled", self.fg_muted)]
         )
 
         style.configure(
             "Stop.TButton", font=("Segoe UI", 9, "bold"),
-            background=self.danger_color, foreground=self.bg_base, padding=(10, 6), borderwidth=0
+            background=self.danger_color, foreground="#11111b", padding=(10, 6), borderwidth=0
         )
         style.map(
             "Stop.TButton",
-            background=[("active", "#eba0ac"), ("disabled", self.card_alt)],
-            foreground=[("disabled", "#585b70")]
+            background=[("active", self.danger_hover), ("disabled", self.card_alt)],
+            foreground=[("disabled", self.fg_muted)]
         )
 
         # Combobox
@@ -229,7 +452,7 @@ class AnimeDownloaderApp:
         style.map(
             "TNotebook.Tab",
             background=[("selected", self.accent_color), ("active", self.card_border)],
-            foreground=[("selected", self.bg_base), ("active", self.fg_color)]
+            foreground=[("selected", self.accent_fg), ("active", self.fg_color)]
         )
 
         # Barra de progreso individual por descarga
@@ -268,7 +491,7 @@ class AnimeDownloaderApp:
         main_frame.pack(fill=tk.BOTH, expand=True)
 
         # =====================================================================
-        # 1. CABECERA SUPERIOR (CON CONTEO DE ANIMES EN CARPETA)
+        # 1. CABECERA SUPERIOR (CON SELECTOR DE TEMAS EN VIVO Y CONTEO)
         # =====================================================================
         header_frame = ttk.Frame(main_frame)
         header_frame.pack(fill=tk.X, pady=(0, 8))
@@ -276,19 +499,36 @@ class AnimeDownloaderApp:
         lbl_title = ttk.Label(header_frame, text="🎌 Anime Downloader Pro", style="Title.TLabel")
         lbl_title.pack(side=tk.LEFT)
 
-        lbl_sub = ttk.Label(
-            header_frame,
-            text="JKAnime + TioAnime + AnimeFLV + yt-dlp • Descarga Paralela y 🤖 Agente IA",
-            style="Sub.TLabel"
-        )
-        lbl_sub.pack(side=tk.LEFT, padx=(12, 0), pady=(4, 0))
+        # Controles interactivos de Tema y Color en vivo
+        theme_box = ttk.Frame(header_frame)
+        theme_box.pack(side=tk.RIGHT)
 
         self.lbl_folder_count_badge = ttk.Label(
-            header_frame,
-            text="📚 En tu carpeta: 0 Animes • 0 Capítulos",
+            theme_box,
+            text="📚 0 Animes • 0 Caps",
             style="Badge.TLabel"
         )
-        self.lbl_folder_count_badge.pack(side=tk.RIGHT)
+        self.lbl_folder_count_badge.pack(side=tk.LEFT, padx=(0, 8))
+
+        ttk.Label(theme_box, text="🎨", style="TLabel").pack(side=tk.LEFT, padx=(0, 3))
+        self.combo_theme = ttk.Combobox(
+            theme_box,
+            values=get_theme_names(),
+            font=("Segoe UI", 8, "bold"),
+            state="readonly",
+            width=16,
+        )
+        self.combo_theme.set(self.current_theme_name)
+        self.combo_theme.pack(side=tk.LEFT, padx=(0, 4))
+        self.combo_theme.bind("<<ComboboxSelected>>", self.on_theme_selected)
+        self._add_tooltip(self.combo_theme, "Elige entre 8 temas de color (Atajo: Ctrl+T)")
+
+        btn_accent = ttk.Button(
+            theme_box, text="🖌 Color", width=8, style="Secondary.TButton",
+            command=self.pick_custom_accent
+        )
+        btn_accent.pack(side=tk.LEFT)
+        self._add_tooltip(btn_accent, "Personalizar el color de acento principal")
 
         # =====================================================================
         # 2. BARRA DE CARPETA DE DESTINO Y HILOS PARALELOS (SIEMPRE VISIBLE)
@@ -314,24 +554,28 @@ class AnimeDownloaderApp:
 
         btn_browse = ttk.Button(folder_card, text="📂 Examinar", width=11, command=self.choose_folder)
         btn_browse.pack(side=tk.LEFT, padx=(0, 5))
+        self._add_tooltip(btn_browse, "Seleccionar la carpeta donde se guardarán tus animes")
 
         btn_check_missing_top = ttk.Button(
             folder_card, text="🔍 Revisar Capítulos", width=18,
             style="Pending.TButton", command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
         )
         btn_check_missing_top.pack(side=tk.LEFT, padx=(0, 5))
+        self._add_tooltip(btn_check_missing_top, "Verifica si faltan episodios y permite descargarlos con el Agente IA")
 
         btn_organize_quick = ttk.Button(
             folder_card, text="🧹 Acomodar", width=11,
             style="Secondary.TButton", command=self.run_agent_organize
         )
         btn_organize_quick.pack(side=tk.LEFT, padx=(0, 5))
+        self._add_tooltip(btn_organize_quick, "Organiza por género/temporada y elimina duplicados o archivos dañados")
 
         btn_open = ttk.Button(
             folder_card, text="↗ Abrir", width=7,
             style="Secondary.TButton", command=self.open_destination_folder
         )
         btn_open.pack(side=tk.LEFT, padx=(0, 8))
+        self._add_tooltip(btn_open, "Abrir la carpeta de descargas en el Explorador")
 
         # Selector de descargas simultáneas (Paralelismo)
         ttk.Label(folder_card, text="⚡ Simultáneas:", style="Card.TLabel").pack(side=tk.LEFT, padx=(0, 4))
@@ -344,6 +588,7 @@ class AnimeDownloaderApp:
         self.spin_parallel.delete(0, tk.END)
         self.spin_parallel.insert(0, str(user_cfg.get("parallel_downloads", 2)))
         self.spin_parallel.pack(side=tk.LEFT, ipady=2)
+        self._add_tooltip(self.spin_parallel, "Número de capítulos descargando en paralelo (1 a 4)")
 
         # =====================================================================
         # 3. ÁREA PRINCIPAL DE DOS COLUMNAS BALANCEADAS
@@ -381,6 +626,29 @@ class AnimeDownloaderApp:
         right_col.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         self._build_right_panel(right_col)
+
+        # =====================================================================
+        # 4. BARRA DE ESTADO INTERACTIVA Y NOTIFICACIONES TOAST
+        # =====================================================================
+        footer_outer = tk.Frame(main_frame, bg=self.card_border, padx=1, pady=1)
+        footer_outer.pack(fill=tk.X, pady=(8, 0))
+
+        footer_bar = ttk.Frame(footer_outer, style="Card.TFrame")
+        footer_bar.pack(fill=tk.X)
+
+        self.lbl_toast = ttk.Label(
+            footer_bar,
+            text="⌨ Atajos: Ctrl+F Buscar • Ctrl+T Cambiar Tema • Ctrl+L Limpiar Log • F5 Actualizar",
+            style="StatusBar.TLabel",
+        )
+        self.lbl_toast.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        lbl_sec_badge = ttk.Label(
+            footer_bar,
+            text="🛡️ Protección Anti-SSRF & MP4 Guard",
+            style="StatusBar.TLabel",
+        )
+        lbl_sec_badge.pack(side=tk.RIGHT)
 
     def _build_genre_tab(self, parent, user_cfg):
         outer = tk.Frame(parent, bg=self.card_border, padx=1, pady=1)
@@ -495,7 +763,7 @@ class AnimeDownloaderApp:
         self.btn_search.pack(side=tk.RIGHT)
 
         # 2. Lista de resultados con Scrollbar
-        ttk.Label(card, text="2. Resultados Encontrados (selecciona uno):", style="CardSub.TLabel").pack(anchor="w", pady=(0, 3))
+        ttk.Label(card, text="2. Resultados Encontrados (clic para ver • doble clic para descargar):", style="CardSub.TLabel").pack(anchor="w", pady=(0, 3))
 
         list_frame = ttk.Frame(card, style="Card.TFrame")
         list_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
@@ -503,12 +771,13 @@ class AnimeDownloaderApp:
         self.listbox_search = tk.Listbox(
             list_frame, font=("Segoe UI", 9), width=35, height=5,
             bg=self.bg_base, fg=self.fg_color,
-            selectbackground=self.accent_color, selectforeground=self.bg_base,
+            selectbackground=self.accent_color, selectforeground=self.accent_fg,
             activestyle="none", relief="flat", highlightthickness=1,
             highlightbackground=self.card_border
         )
         self.listbox_search.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.listbox_search.bind("<<ListboxSelect>>", self.on_select_search_item)
+        self.listbox_search.bind("<Double-Button-1>", lambda e: self.start_single_download())
 
         list_scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.listbox_search.yview)
         list_scroll.pack(side=tk.RIGHT, fill=tk.Y)
@@ -566,14 +835,32 @@ class AnimeDownloaderApp:
 
         top_lib = ttk.Frame(card, style="Card.TFrame")
         top_lib.pack(fill=tk.X, pady=(0, 4))
-        ttk.Label(top_lib, text="📺 Mi Biblioteca de Animes Descargados", style="Header.TLabel").pack(side=tk.LEFT)
+        ttk.Label(top_lib, text="📺 Mi Biblioteca", style="Header.TLabel").pack(side=tk.LEFT)
         ttk.Button(
             top_lib, text="🔍 Revisar Faltantes", width=17, style="Pending.TButton",
             command=lambda: self.run_startup_inspection(prompt_user=True, show_if_complete=True)
         ).pack(side=tk.RIGHT, padx=(4, 0))
         ttk.Button(
             top_lib, text="🔄 Actualizar", width=11, style="Chip.TButton",
-            command=lambda: self.refresh_library_tab()
+            command=lambda: self._shortcut_refresh()
+        ).pack(side=tk.RIGHT)
+
+        # Filtro instantáneo en Mi Biblioteca
+        filter_row = ttk.Frame(card, style="Card.TFrame")
+        filter_row.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(filter_row, text="🔎 Filtrar:", style="CardSub.TLabel").pack(side=tk.LEFT, padx=(0, 5))
+        self.lib_filter_var = tk.StringVar()
+        self.lib_filter_var.trace_add("write", lambda *_: self._apply_library_filter())
+        self.entry_lib_filter = tk.Entry(
+            filter_row, textvariable=self.lib_filter_var, font=("Segoe UI", 9),
+            bg=self.bg_base, fg=self.fg_color, insertbackground=self.fg_color,
+            relief="flat", highlightthickness=1, highlightbackground=self.card_border,
+            highlightcolor=self.accent_color
+        )
+        self.entry_lib_filter.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=2, padx=(0, 4))
+        ttk.Button(
+            filter_row, text="✕", width=3, style="Chip.TButton",
+            command=lambda: self.lib_filter_var.set("")
         ).pack(side=tk.RIGHT)
 
         # 1. Lista de series descargadas
@@ -583,7 +870,7 @@ class AnimeDownloaderApp:
         self.listbox_lib_series = tk.Listbox(
             series_frame, font=("Segoe UI", 9, "bold"), width=35, height=4,
             bg=self.bg_base, fg=self.fg_color,
-            selectbackground=self.accent_color, selectforeground=self.bg_base,
+            selectbackground=self.accent_color, selectforeground=self.accent_fg,
             activestyle="none", relief="flat", highlightthickness=1,
             highlightbackground=self.card_border
         )
@@ -619,18 +906,23 @@ class AnimeDownloaderApp:
         lib_btns.pack(fill=tk.X, side=tk.BOTTOM)
 
         ttk.Button(
-            lib_btns, text="▶ Reproducir", width=13,
+            lib_btns, text="▶ Reproducir", width=12,
             style="Action.TButton", command=self.play_selected_library_episode
         ).pack(side=tk.LEFT, padx=(0, 4))
 
         ttk.Button(
-            lib_btns, text="⏭ Siguiente No Visto", width=18,
+            lib_btns, text="⏭ Siguiente", width=12,
             style="TButton", command=self.play_next_unwatched_episode
         ).pack(side=tk.LEFT, padx=(0, 4))
 
         ttk.Button(
-            lib_btns, text="👁 Visto/No Visto", width=14,
+            lib_btns, text="👁 Visto", width=9,
             style="Secondary.TButton", command=self.toggle_selected_episode_watched
+        ).pack(side=tk.LEFT, padx=(0, 4))
+
+        ttk.Button(
+            lib_btns, text="📂 Carpeta", width=10,
+            style="Secondary.TButton", command=self.open_selected_series_folder
         ).pack(side=tk.LEFT)
 
     def _build_agent_tab(self, parent):
@@ -779,8 +1071,13 @@ class AnimeDownloaderApp:
         log_header = ttk.Frame(log_card, style="Card.TFrame")
         log_header.pack(fill=tk.X, pady=(0, 5))
 
-        ttk.Label(log_header, text="📝 Registro de Actividad en Vivo", style="Header.TLabel").pack(side=tk.LEFT)
-        ttk.Button(log_header, text="🗑 Limpiar", width=9, style="Chip.TButton", command=self.clear_logs).pack(side=tk.RIGHT)
+        ttk.Label(log_header, text="📝 Registro en Vivo", style="Header.TLabel").pack(side=tk.LEFT)
+
+        ttk.Button(log_header, text="🗑", width=3, style="Chip.TButton", command=self.clear_logs).pack(side=tk.RIGHT, padx=(2, 0))
+        ttk.Button(log_header, text="📋", width=3, style="Chip.TButton", command=self.copy_logs).pack(side=tk.RIGHT, padx=(2, 0))
+        ttk.Button(log_header, text="⚠/🛡", width=5, style="Chip.TButton", command=lambda: self.set_log_filter("alerts")).pack(side=tk.RIGHT, padx=(2, 0))
+        ttk.Button(log_header, text="✔", width=3, style="Chip.TButton", command=lambda: self.set_log_filter("success")).pack(side=tk.RIGHT, padx=(2, 0))
+        ttk.Button(log_header, text="Todos", width=6, style="Chip.TButton", command=lambda: self.set_log_filter("all")).pack(side=tk.RIGHT, padx=(2, 0))
 
         log_body = ttk.Frame(log_card, style="Card.TFrame")
         log_body.pack(fill=tk.BOTH, expand=True)
@@ -822,6 +1119,8 @@ class AnimeDownloaderApp:
             all_seasons=self.var_all_seasons.get(),
             include_movies=self.var_include_movies.get(),
             skip_existing=self.var_agent_skip_existing.get(),
+            theme=self.current_theme_name,
+            custom_accent=self.custom_accent,
         )
 
     def refresh_library_tab(self, inventory=None):
@@ -829,15 +1128,32 @@ class AnimeDownloaderApp:
         dest = self.folder_var.get().strip() or self.destination_dir
         inv = inventory or self.agent.get_library_inventory(dest)
         self.library_animes = inv["animes"]
+        self._apply_library_filter()
 
+    def _apply_library_filter(self):
+        """Filtra la lista de series en Mi Biblioteca en tiempo real mientras escribes."""
+        query = (self.lib_filter_var.get() if hasattr(self, "lib_filter_var") else "").strip().lower()
         self.listbox_lib_series.delete(0, tk.END)
         self.listbox_lib_eps.delete(0, tk.END)
 
         if not self.library_animes:
+            self.filtered_library_animes = []
             self.listbox_lib_series.insert(tk.END, " (Tu biblioteca aún está vacía)")
             return
 
-        for a_info in self.library_animes:
+        if query:
+            self.filtered_library_animes = [
+                a for a in self.library_animes
+                if query in a["franchise"].lower() or query in a.get("genre", "").lower()
+            ]
+        else:
+            self.filtered_library_animes = list(self.library_animes)
+
+        if not self.filtered_library_animes:
+            self.listbox_lib_series.insert(tk.END, f" (Sin coincidencias para '{query}')")
+            return
+
+        for a_info in self.filtered_library_animes:
             fran = a_info["canonical_franchise"]
             total_eps = a_info["episode_count"]
             watched_cnt = 0
@@ -847,19 +1163,32 @@ class AnimeDownloaderApp:
                         watched_cnt += 1
             self.listbox_lib_series.insert(
                 tk.END,
-                f" [{a_info['genre']}] {a_info['franchise']} — {total_eps} cap(s) [👁 Vistos: {watched_cnt}/{total_eps}]"
+                f" [{a_info['genre']}] {a_info['franchise']} — {total_eps} cap(s) [👁 {watched_cnt}/{total_eps}]"
             )
 
     def on_select_library_series(self, event=None):
         sel = self.listbox_lib_series.curselection()
-        if not sel or not self.library_animes:
+        if not sel or not self.filtered_library_animes:
             return
         idx = sel[0]
-        if idx >= len(self.library_animes):
+        if idx >= len(self.filtered_library_animes):
             return
 
-        self.selected_lib_anime = self.library_animes[idx]
+        self.selected_lib_anime = self.filtered_library_animes[idx]
         self._populate_library_episodes_list()
+
+    def open_selected_series_folder(self):
+        """Abre directamente en el Explorador la carpeta del anime seleccionado en Mi Biblioteca."""
+        if not self.selected_lib_anime:
+            self.show_toast("💡 Selecciona una serie en Mi Biblioteca primero.", level="warn")
+            return
+        fdir = self.selected_lib_anime.get("franchise_dir")
+        if fdir and os.path.exists(fdir):
+            if sys.platform == "win32":
+                os.startfile(fdir)
+            else:
+                subprocess.Popen(["xdg-open", fdir])
+            self.show_toast(f"📂 Abriendo carpeta de {self.selected_lib_anime['franchise']}", level="info")
 
     def _populate_library_episodes_list(self):
         self.listbox_lib_eps.delete(0, tk.END)
@@ -1210,7 +1539,7 @@ class AnimeDownloaderApp:
         organized = stats.get("files_organized", 0)
 
         self.lbl_folder_count_badge.config(
-            text=f"📚 En tu carpeta: {inv['total_animes']} Anime(s) • {inv['total_episodes']} Capítulo(s)"
+            text=f"📚 {inv['total_animes']} Animes • {inv['total_episodes']} Caps"
         )
         self.lbl_agent_stats.config(
             text=(
@@ -1284,7 +1613,42 @@ class AnimeDownloaderApp:
         self.entry_ep_choice.insert(0, val)
 
     def clear_logs(self):
+        self.log_history.clear()
         self.log_text.delete("1.0", tk.END)
+        self.show_toast("🗑 Registro limpiado.", level="info")
+
+    def copy_logs(self):
+        content = self.log_text.get("1.0", tk.END).strip()
+        if not content:
+            self.show_toast("💡 No hay texto en el registro para copiar.", level="warn")
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(content)
+        self.show_toast("📋 Registro copiado al portapapeles.", level="success")
+
+    def set_log_filter(self, filter_mode):
+        self.active_log_filter = filter_mode
+        self.log_text.delete("1.0", tk.END)
+        for ts, msg, tag in self.log_history:
+            if self._log_matches_filter(tag, filter_mode):
+                self.log_text.insert(tk.END, f"[{ts}] ", "muted")
+                if tag:
+                    self.log_text.insert(tk.END, msg + "\n", tag)
+                else:
+                    self.log_text.insert(tk.END, msg + "\n")
+        self.log_text.see(tk.END)
+        labels = {"all": "Todos", "success": "Solo Éxitos", "alerts": "Alertas y Seguridad"}
+        self.show_toast(f"🔎 Filtro de registro: {labels.get(filter_mode, filter_mode)}", level="info")
+
+    @staticmethod
+    def _log_matches_filter(tag, filter_mode):
+        if filter_mode == "all":
+            return True
+        if filter_mode == "success":
+            return tag == "success"
+        if filter_mode == "alerts":
+            return tag in ("warn", "error")
+        return True
 
     def choose_folder(self):
         selected = filedialog.askdirectory(
@@ -1325,6 +1689,11 @@ class AnimeDownloaderApp:
             tag = "accent"
 
         def _append():
+            self.log_history.append((timestamp, message, tag))
+            if len(self.log_history) > 500:
+                self.log_history.pop(0)
+            if not self._log_matches_filter(tag, self.active_log_filter):
+                return
             self.log_text.insert(tk.END, f"[{timestamp}] ", "muted")
             if tag:
                 self.log_text.insert(tk.END, message + "\n", tag)

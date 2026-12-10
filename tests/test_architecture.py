@@ -101,6 +101,26 @@ class TestArchitectureAndCore(unittest.TestCase):
         self.assertIsNotNone(service.tio)
         self.assertIsNotNone(service.flv)
 
+    def test_themes_catalog_and_custom_accent(self):
+        from anime_downloader.ui.themes import DEFAULT_THEME_NAME, get_theme, get_theme_names
+
+        names = get_theme_names()
+        self.assertIn(DEFAULT_THEME_NAME, names)
+        self.assertGreaterEqual(len(names), 8)
+
+        required_keys = {
+            "bg_base", "bg_color", "card_color", "card_alt", "card_border",
+            "fg_color", "fg_muted", "accent_color", "accent_hover", "accent_fg",
+            "success_color", "danger_color", "warning_color",
+        }
+        for name in names:
+            palette = get_theme(name)
+            self.assertTrue(required_keys.issubset(palette.keys()))
+
+        custom = get_theme("Sakura Claro", custom_accent="#ff00aa")
+        self.assertEqual(custom["accent_color"], "#ff00aa")
+        self.assertIn(custom["accent_fg"], ("#11111b", "#ffffff"))
+
 
 if __name__ == "__main__":
     unittest.main()

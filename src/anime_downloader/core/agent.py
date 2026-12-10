@@ -388,6 +388,8 @@ class AnimeOrganizerAgent:
                 "all_seasons": True,
                 "include_movies": True,
                 "skip_existing": True,
+                "theme": "Catppuccin Mocha",
+                "custom_accent": None,
             },
             "watched_episodes": {},   # norm_fran -> {subfolder: [ep_nums]}
             "known_franchises": {},   # norm_key -> {canonical_name, genre, slugs: [], episodes: {subfolder: [eps]}}
@@ -436,6 +438,8 @@ class AnimeOrganizerAgent:
             "all_seasons": True,
             "include_movies": True,
             "skip_existing": True,
+            "theme": "Catppuccin Mocha",
+            "custom_accent": None,
         })
 
     def update_user_config(self, **kwargs):

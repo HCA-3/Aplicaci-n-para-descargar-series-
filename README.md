@@ -6,8 +6,9 @@ Aplicación de escritorio en Python con **Agente IA Organizador** para descargar
 
 ## ✨ Características Principales
 
-- 🖥️ **Interfaz de Escritorio Moderna (Tkinter Dark Theme)**:
-  - Pestañas dedicadas para **🎭 Género**, **🔍 Buscar**, **📺 Mi Biblioteca** y **🤖 Agente IA**.
+- 🖥️ **Interfaz de Escritorio Moderna e Interactiva (Tkinter)**:
+  - **8 Temas de Color en Vivo (`🎨`) + Color de Acento Personalizado (`🖌`)**: Cambia al instante entre *Catppuccin Mocha*, *Cyberpunk Neón*, *Tokyo Night*, *Drácula Púrpura*, *Esmeralda Hacker*, *Atardecer Anime*, *Sakura Claro* y *Blanco Minimal* con persistencia automática.
+  - **Interacción fluida**: Tooltips contextuales, notificaciones Toast, filtros instantáneos en Biblioteca y Registro en Vivo, atajos de teclado (`Ctrl+F`, `Ctrl+T`, `Ctrl+L`, `F5`) y pestañas para **🎭 Género**, **🔍 Buscar**, **📺 Mi Biblioteca** y **🤖 Agente IA**.
   - **Barras de carga individuales** por capítulo con velocímetro (`MB/s`), tiempo restante (`ETA`) y cancelación instantánea.
   - **Descargas paralelas multi-hilo** configurables (1 a 4 capítulos simultáneos).
 - 🤖 **Agente Inteligente Organizador y Anti-Duplicados**:
