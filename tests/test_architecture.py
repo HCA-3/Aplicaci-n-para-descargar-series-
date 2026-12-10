@@ -206,6 +206,83 @@ class TestArchitectureAndCore(unittest.TestCase):
         self.assertEqual(reset_cfg["max_video_gb"], 4)
         self.assertTrue(reset_cfg["download_covers"])
 
+    def test_multi_storage_linking_and_cross_device_anti_duplicates(self):
+        # Simular dos memorias / discos distintos: drive_a y drive_b
+        drive_a = os.path.join(self.tmp_dir.name, "memoria_usb_1")
+        drive_b = os.path.join(self.tmp_dir.name, "memoria_usb_2")
+        os.makedirs(drive_a, exist_ok=True)
+        os.makedirs(drive_b, exist_ok=True)
+
+        # Guardar Overlord Cap 01 en memoria_usb_1
+        t1_a = os.path.join(drive_a, "Acción", "Overlord", "Temporada 1")
+        os.makedirs(t1_a, exist_ok=True)
+        ep1_a = os.path.join(t1_a, "Overlord - Cap 01 [Sub Español].mp4")
+        with open(ep1_a, "wb") as f:
+            f.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * (600 * 1024))
+
+        # Vincular memoria_usb_1 mientras el destino activo es memoria_usb_2
+        self.agent.update_user_config(destination_dir=drive_b)
+        self.agent.add_linked_storage_dir(drive_a)
+
+        # 1. Con memoria_usb_1 CONECTADA: descargar en memoria_usb_2 debe detectar Overlord y Cap 01
+        exists, canon, cnt = self.agent.is_anime_already_downloaded("Overlord", drive_b)
+        self.assertTrue(exists)
+        self.assertEqual(canon, "Overlord")
+        self.assertEqual(cnt, 1)
+
+        ep_found, _, found_root, is_on = self.agent.find_existing_episode_anywhere(
+            "Overlord", "Temporada 1", 1,
+            os.path.join(drive_b, "Acción", "Overlord", "Temporada 1"),
+            primary_dir=drive_b,
+        )
+        self.assertTrue(ep_found)
+        self.assertTrue(is_on)
+        self.assertEqual(os.path.normcase(found_root), os.path.normcase(drive_a))
+
+        # Un capítulo nuevo (Cap 02) NO debe marcarse como duplicado
+        ep2_found, _, _, _ = self.agent.find_existing_episode_anywhere(
+            "Overlord", "Temporada 1", 2,
+            os.path.join(drive_b, "Acción", "Overlord", "Temporada 1"),
+            primary_dir=drive_b,
+        )
+        self.assertFalse(ep2_found)
+
+        # 2. Inventario unificado entre ambas memorias conectadas
+        inv = self.agent.get_library_inventory(drive_b, include_linked=True)
+        self.assertEqual(inv["total_animes"], 1)
+        self.assertEqual(inv["total_episodes"], 1)
+
+        # 3. Simular DESCONEXIÓN de memoria_usb_1 (renombrándola temporalmente)
+        unplugged_path = drive_a + "_unplugged"
+        os.rename(drive_a, unplugged_path)
+        try:
+            # Aunque memoria_usb_1 esté desconectada, el índice offline debe evitar repetir Overlord y Cap 01
+            exists_off, _, cnt_off, root_off, is_on_off = self.agent.find_existing_franchise_anywhere("Overlord", drive_b)[0:2] + self.agent.find_existing_franchise_anywhere("Overlord", drive_b)[3:6]
+            self.assertTrue(exists_off)
+            self.assertEqual(cnt_off, 1)
+            self.assertFalse(is_on_off)
+            self.assertEqual(os.path.normcase(root_off), os.path.normcase(drive_a))
+
+            ep_off, _, _, ep_online = self.agent.find_existing_episode_anywhere(
+                "Overlord", "Temporada 1", 1,
+                os.path.join(drive_b, "Acción", "Overlord", "Temporada 1"),
+                primary_dir=drive_b,
+            )
+            self.assertTrue(ep_off)
+            self.assertFalse(ep_online)
+
+            # 4. Auto-switch cuando una unidad externa (ej. Z:\USB_Desconectada) no está disponible
+            self.agent.add_linked_storage_dir(drive_b)
+            best_dir2, switched2 = self.agent.resolve_best_destination_dir("Z:\\USB_Desconectada", required_bytes=1024)
+            self.assertTrue(switched2)
+            self.assertEqual(os.path.normcase(best_dir2), os.path.normcase(drive_b))
+        finally:
+            os.rename(unplugged_path, drive_a)
+
+        # 5. Desvincular limpia correctamente la configuración
+        self.agent.remove_linked_storage_dir(drive_a)
+        self.assertNotIn(drive_a, self.agent.get_linked_storage_dirs())
+
 
 if __name__ == "__main__":
     unittest.main()

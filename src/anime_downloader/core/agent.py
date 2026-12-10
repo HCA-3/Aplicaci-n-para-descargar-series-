@@ -12,16 +12,23 @@ Incluye:
 
 import os
 import re
+import sys
 import json
 import math
 import time
+import ctypes
 import shutil
 import hashlib
 from difflib import SequenceMatcher
 from collections import defaultdict
 
 from anime_downloader.config import DEFAULT_DOWNLOADS_DIR, MEMORY_FILE
-from anime_downloader.core.security import ensure_safe_path, sanitize_filename_strict
+from anime_downloader.core import security as _sec
+from anime_downloader.core.security import (
+    ensure_safe_path,
+    sanitize_filename_strict,
+    validate_safe_directory,
+)
 
 
 # =============================================================================
@@ -394,12 +401,13 @@ class AnimeOrganizerAgent:
 
         # 2. Estado de memoria persistente
         self.memory = {
-            "version": 2,
+            "version": 3,
             "user_config": self._default_user_config(),
             "watched_episodes": {},   # norm_fran -> {subfolder: [ep_nums]}
             "known_franchises": {},   # norm_key -> {canonical_name, genre, slugs: [], episodes: {subfolder: [eps]}}
             "custom_aliases": {},     # norm_alias -> canonical_name
             "file_hashes": {},        # fast_hash -> relative_path
+            "storage_index": {},      # norm_storage_path -> {path, label, last_seen, franchises: {...}}
             "training_samples": [],   # [[text, label], ...]
             "stats": {
                 "duplicates_prevented": 0,
@@ -423,7 +431,8 @@ class AnimeOrganizerAgent:
                 if isinstance(data, dict):
                     for k in [
                         "user_config", "watched_episodes", "known_franchises",
-                        "custom_aliases", "file_hashes", "training_samples", "stats"
+                        "custom_aliases", "file_hashes", "storage_index",
+                        "training_samples", "stats"
                     ]:
                         if k in data and isinstance(data[k], dict) and isinstance(self.memory.get(k), dict):
                             self.memory[k].update(data[k])
@@ -453,6 +462,8 @@ class AnimeOrganizerAgent:
             "strict_mp4_security": True,
             "max_video_gb": 4,
             "min_free_disk_mb": 256,
+            "linked_storage_dirs": [],
+            "auto_switch_storage": True,
         }
 
     def get_user_config(self):
@@ -794,7 +805,7 @@ class AnimeOrganizerAgent:
             if norm_folder == norm_key or SequenceMatcher(None, norm_key, norm_folder).ratio() >= 0.88:
                 mp4_count = sum(
                     1 for r, _, fs in os.walk(folder_path)
-                    for f in fs if f.lower().endswith(".mp4") and os.path.getsize(os.path.join(r, f)) > 1024 * 1024
+                    for f in fs if f.lower().endswith(".mp4") and os.path.getsize(os.path.join(r, f)) >= 512 * 1024
                 )
                 if mp4_count > 0:
                     return True, folder_title, folder_path, mp4_count
@@ -828,13 +839,404 @@ class AnimeOrganizerAgent:
         os.makedirs(target_path, exist_ok=True)
         return target_path, canonical_name, genre_folder
 
+    # =========================================================================
+    # MULTI-ALMACENAMIENTO (MEMORIAS USB / DISCOS VINCULADOS SIN DUPLICADOS)
+    # =========================================================================
+    @staticmethod
+    def _norm_storage_key(path):
+        return os.path.normcase(os.path.normpath(os.path.abspath(str(path))))
+
+    def get_linked_storage_dirs(self):
+        cfg = self.get_user_config()
+        raw_list = cfg.get("linked_storage_dirs") or []
+        seen = set()
+        result = []
+        for p in raw_list:
+            if not p:
+                continue
+            norm = self._norm_storage_key(p)
+            if norm not in seen:
+                seen.add(norm)
+                result.append(os.path.abspath(str(p)))
+        return result
+
+    def get_all_storage_dirs(self, primary_dir=None):
+        """Devuelve [destino_principal] + todos los dispositivos/carpetas vinculados sin repetir."""
+        cfg_primary = primary_dir or self.get_user_config().get("destination_dir") or str(DEFAULT_DOWNLOADS_DIR)
+        ordered = []
+        seen = set()
+        for p in [cfg_primary] + self.get_linked_storage_dirs():
+            if not p:
+                continue
+            norm = self._norm_storage_key(p)
+            if norm not in seen:
+                seen.add(norm)
+                ordered.append(os.path.abspath(str(p)))
+        return ordered
+
+    def add_linked_storage_dir(self, path, log_callback=None):
+        """Valida, vincula e indexa una memoria USB, disco externo o carpeta adicional."""
+        safe_path = validate_safe_directory(path)
+        norm_new = self._norm_storage_key(safe_path)
+        cfg = self.get_user_config()
+        linked = list(cfg.get("linked_storage_dirs") or [])
+
+        if all(self._norm_storage_key(p) != norm_new for p in linked):
+            linked.append(safe_path)
+            cfg["linked_storage_dirs"] = linked
+            self.save_memory()
+
+        if os.path.isdir(safe_path):
+            self.index_storage_directory(safe_path, log_callback=log_callback)
+        else:
+            # Si la carpeta aún no existe en la unidad conectada, intentar crearla de forma segura
+            parent_root = os.path.splitdrive(safe_path)[0]
+            if parent_root and os.path.exists(parent_root + os.sep):
+                os.makedirs(safe_path, exist_ok=True)
+                self.index_storage_directory(safe_path, log_callback=log_callback)
+        return safe_path
+
+    def remove_linked_storage_dir(self, path, clear_index=True):
+        """Desvincula un dispositivo o carpeta de almacenamiento."""
+        norm_target = self._norm_storage_key(path)
+        cfg = self.get_user_config()
+        linked = [p for p in (cfg.get("linked_storage_dirs") or []) if self._norm_storage_key(p) != norm_target]
+        cfg["linked_storage_dirs"] = linked
+        if clear_index:
+            self.memory.setdefault("storage_index", {}).pop(norm_target, None)
+        self.save_memory()
+
+    @staticmethod
+    def detect_system_drives():
+        """Detecta unidades conectadas (memorias USB, discos externos, discos locales) y su espacio libre."""
+        drives = []
+        if sys.platform == "win32":
+            try:
+                bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+                drive_type_names = {
+                    2: "USB / Memoria",
+                    3: "Disco Local",
+                    4: "Unidad de Red",
+                }
+                for i in range(26):
+                    if not (bitmask & (1 << i)):
+                        continue
+                    letter = chr(65 + i)
+                    root = f"{letter}:\\"
+                    dtype = ctypes.windll.kernel32.GetDriveTypeW(root)
+                    if dtype not in drive_type_names:
+                        continue
+                    try:
+                        usage = shutil.disk_usage(root)
+                    except OSError:
+                        continue
+                    vol_buf = ctypes.create_unicode_buffer(261)
+                    try:
+                        ctypes.windll.kernel32.GetVolumeInformationW(
+                            root, vol_buf, 261, None, None, None, None, 0
+                        )
+                        label = vol_buf.value.strip()
+                    except Exception:
+                        label = ""
+                    drives.append({
+                        "root": root,
+                        "letter": f"{letter}:",
+                        "label": label or drive_type_names[dtype],
+                        "drive_type": drive_type_names[dtype],
+                        "is_removable": (dtype == 2),
+                        "free_gb": round(usage.free / (1024 ** 3), 2),
+                        "total_gb": round(usage.total / (1024 ** 3), 2),
+                    })
+            except Exception:
+                pass
+        else:
+            for base in ("/", "/media", "/mnt", "/Volumes"):
+                if not os.path.isdir(base):
+                    continue
+                targets = [base] if base == "/" else [
+                    os.path.join(base, e) for e in os.listdir(base)
+                    if os.path.isdir(os.path.join(base, e))
+                ]
+                for t in targets:
+                    try:
+                        usage = shutil.disk_usage(t)
+                        drives.append({
+                            "root": t,
+                            "letter": os.path.basename(t) or "/",
+                            "label": os.path.basename(t) or "Root",
+                            "drive_type": "USB / Memoria" if base != "/" else "Disco Local",
+                            "is_removable": (base != "/"),
+                            "free_gb": round(usage.free / (1024 ** 3), 2),
+                            "total_gb": round(usage.total / (1024 ** 3), 2),
+                        })
+                    except OSError:
+                        continue
+        # Mostrar primero memorias USB / removibles y luego discos locales
+        drives.sort(key=lambda d: (not d["is_removable"], d["root"]))
+        return drives
+
+    def index_storage_directory(self, storage_dir, log_callback=None):
+        """
+        Escanea una unidad/carpeta conectada y guarda su inventario en `storage_index`.
+        Permite evitar descargas repetidas incluso cuando la memoria USB esté desconectada.
+        """
+        if not storage_dir or not os.path.isdir(storage_dir):
+            return None
+        inv = self._scan_single_storage_inventory(storage_dir)
+        norm_key = self._norm_storage_key(storage_dir)
+        drive_prefix = os.path.splitdrive(storage_dir)[0] or os.path.basename(storage_dir)
+
+        franchises_snap = {}
+        for a_info in inv["animes"]:
+            canon = a_info["canonical_franchise"]
+            f_norm = self._clean_string(canon)
+            subs_snap = {
+                sf_name: list(sf_data["episodes"])
+                for sf_name, sf_data in a_info["subfolders"].items()
+                if sf_data["episodes"]
+            }
+            franchises_snap[f_norm] = {
+                "canonical_name": canon,
+                "genre": a_info["genre"],
+                "episode_count": a_info["episode_count"],
+                "subfolders": subs_snap,
+            }
+            # Sincronizar también en known_franchises para el clasificador/recomendador
+            kf = self.memory["known_franchises"].setdefault(
+                f_norm, {"canonical_name": canon, "genre": a_info["genre"], "slugs": [], "episodes": {}}
+            )
+            if a_info["genre"] and not kf.get("genre"):
+                kf["genre"] = a_info["genre"]
+            for sf_name, ep_list in subs_snap.items():
+                merged_eps = sorted(set(kf["episodes"].get(sf_name, [])) | set(ep_list))
+                kf["episodes"][sf_name] = merged_eps
+
+        self.memory.setdefault("storage_index", {})[norm_key] = {
+            "path": os.path.abspath(storage_dir),
+            "label": drive_prefix,
+            "last_seen": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "franchises": franchises_snap,
+        }
+        self.save_memory()
+        if log_callback:
+            log_callback(
+                f"💾 [Multi-Disco] Indexado '{storage_dir}': {inv['total_animes']} serie(s), {inv['total_episodes']} cap(s)."
+            )
+        return inv
+
+    def index_all_linked_storages(self, primary_dir=None, log_callback=None):
+        """Sincroniza el índice anti-duplicados de todos los dispositivos conectados."""
+        all_dirs = self.get_all_storage_dirs(primary_dir)
+        connected = 0
+        offline = 0
+        unique_franchises = set()
+        total_eps = 0
+
+        for s_dir in all_dirs:
+            if os.path.isdir(s_dir):
+                connected += 1
+                self.index_storage_directory(s_dir, log_callback=log_callback)
+            else:
+                offline += 1
+
+        idx_map = self.memory.get("storage_index", {})
+        for s_dir in all_dirs:
+            snap = idx_map.get(self._norm_storage_key(s_dir), {})
+            for f_norm, f_data in snap.get("franchises", {}).items():
+                unique_franchises.add(f_norm)
+                total_eps += int(f_data.get("episode_count", 0))
+
+        return {
+            "connected": connected,
+            "offline": offline,
+            "total_devices": len(all_dirs),
+            "total_franchises": len(unique_franchises),
+            "total_episodes": total_eps,
+        }
+
+    def get_storage_devices_status(self, primary_dir=None):
+        """Devuelve el estado completo (conectado/desconectado, GB libres, series indexadas) de cada dispositivo."""
+        cfg_primary = primary_dir or self.get_user_config().get("destination_dir") or str(DEFAULT_DOWNLOADS_DIR)
+        primary_norm = self._norm_storage_key(cfg_primary)
+        idx_map = self.memory.get("storage_index", {})
+        result = []
+
+        for s_dir in self.get_all_storage_dirs(cfg_primary):
+            norm = self._norm_storage_key(s_dir)
+            connected = os.path.isdir(s_dir)
+            free_gb = None
+            total_gb = None
+            if connected:
+                try:
+                    usage = shutil.disk_usage(s_dir)
+                    free_gb = round(usage.free / (1024 ** 3), 2)
+                    total_gb = round(usage.total / (1024 ** 3), 2)
+                except OSError:
+                    pass
+            snap = idx_map.get(norm, {})
+            frans = snap.get("franchises", {})
+            ep_cnt = sum(int(fd.get("episode_count", 0)) for fd in frans.values())
+            result.append({
+                "path": s_dir,
+                "is_primary": (norm == primary_norm),
+                "connected": connected,
+                "free_gb": free_gb,
+                "total_gb": total_gb,
+                "franchises_count": len(frans),
+                "episodes_count": ep_cnt,
+                "last_seen": snap.get("last_seen"),
+            })
+        return result
+
+    def resolve_best_destination_dir(self, primary_dir, required_bytes=None):
+        """
+        Si el disco principal está desconectado o con poco espacio libre y `auto_switch_storage`
+        está activado, selecciona automáticamente el dispositivo vinculado conectado con más espacio libre.
+        Retorna: (chosen_dir, switched_bool)
+        """
+        min_bytes = int(required_bytes if required_bytes is not None else _sec.MIN_FREE_DISK_BYTES)
+
+        def _free_space_of(path):
+            probe = path
+            while probe and not os.path.exists(probe):
+                parent = os.path.dirname(probe)
+                if parent == probe:
+                    break
+                probe = parent
+            if not probe or not os.path.exists(probe):
+                return -1
+            try:
+                return shutil.disk_usage(probe).free
+            except OSError:
+                return -1
+
+        primary_free = _free_space_of(primary_dir)
+        if primary_free >= min_bytes:
+            return primary_dir, False
+
+        cfg = self.get_user_config()
+        if not cfg.get("auto_switch_storage", True):
+            return primary_dir, False
+
+        best_dir = None
+        best_free = min_bytes - 1
+        for cand in self.get_linked_storage_dirs():
+            if self._norm_storage_key(cand) == self._norm_storage_key(primary_dir):
+                continue
+            if not os.path.isdir(cand):
+                continue
+            c_free = _free_space_of(cand)
+            if c_free > best_free:
+                best_free = c_free
+                best_dir = cand
+
+        if best_dir:
+            return best_dir, True
+        return primary_dir, False
+
+    def find_existing_franchise_anywhere(self, title_or_slug, dest_dir):
+        """
+        Busca si una franquicia ya fue descargada en:
+        1. La carpeta principal (`dest_dir`)
+        2. Cualquier otra memoria/disco vinculado actualmente conectado
+        3. El índice persistente (`storage_index`) de memorias/discos vinculados desconectados
+        Retorna: (exists_bool, canonical_name, folder_path_or_none, ep_count, storage_root, is_online)
+        """
+        canonical = self.extract_canonical_franchise(title_or_slug, dest_dir)
+        norm_key = self._clean_string(canonical)
+        all_dirs = self.get_all_storage_dirs(dest_dir)
+
+        # 1. Revisar en vivo todas las unidades conectadas (principal + vinculadas)
+        for s_dir in all_dirs:
+            if not os.path.isdir(s_dir):
+                continue
+            exists, f_title, f_path, mp4_cnt = self.find_existing_franchise_location(title_or_slug, s_dir)
+            if exists:
+                return True, f_title, f_path, mp4_cnt, s_dir, True
+
+        # 2. Revisar el índice offline de memorias/discos vinculados que estén desconectados
+        idx_map = self.memory.get("storage_index", {})
+        allowed_keys = {self._norm_storage_key(d) for d in all_dirs}
+        for s_key, snap in idx_map.items():
+            if s_key not in allowed_keys:
+                continue
+            snap_path = snap.get("path", "")
+            for f_norm, f_data in snap.get("franchises", {}).items():
+                ep_cnt = int(f_data.get("episode_count", 0))
+                if ep_cnt <= 0:
+                    continue
+                if f_norm == norm_key or SequenceMatcher(None, norm_key, f_norm).ratio() >= 0.88:
+                    return True, f_data.get("canonical_name", canonical), None, ep_cnt, snap_path, False
+
+        return False, canonical, None, 0, None, False
+
     def is_anime_already_downloaded(self, title_or_slug, dest_dir):
         """
-        Verifica si una franquicia/anime ya existe con capítulos descargados en
-        cualquier carpeta de género dentro de `dest_dir`.
+        Verifica si una franquicia/serie ya existe con capítulos descargados en `dest_dir`
+        o en cualquiera de las memorias/discos vinculados (conectados o desconectados).
         """
-        exists, canonical_name, _, mp4_count = self.find_existing_franchise_location(title_or_slug, dest_dir)
+        exists, canonical_name, _, mp4_count, _, _ = self.find_existing_franchise_anywhere(title_or_slug, dest_dir)
         return exists, canonical_name, mp4_count
+
+    def find_existing_episode_anywhere(self, franchise_name, subfolder, ep_num, save_folder, primary_dir=None):
+        """
+        Verifica si el capítulo `ep_num` de `franchise_name` ya existe en:
+        1. La carpeta destino actual (`save_folder`)
+        2. Cualquier otra memoria/disco vinculado conectado
+        3. El índice persistente de memorias/discos vinculados desconectados
+        Retorna: (found_bool, detail_label, storage_root, is_online)
+        """
+        # 1. Carpeta actual
+        local_file = self.find_existing_episode_file(save_folder, ep_num)
+        if local_file:
+            return True, os.path.basename(local_file), primary_dir or save_folder, True
+
+        canonical = self.extract_canonical_franchise(franchise_name)
+        norm_fran = self._clean_string(canonical)
+        norm_sub = self._clean_string(subfolder)
+        all_dirs = self.get_all_storage_dirs(primary_dir)
+
+        # 2. Otras unidades conectadas
+        for s_dir in all_dirs:
+            if not os.path.isdir(s_dir):
+                continue
+            exists, _, fran_path, _ = self.find_existing_franchise_location(canonical, s_dir)
+            if not exists or not fran_path:
+                continue
+            cand_sub = os.path.join(fran_path, subfolder)
+            if os.path.abspath(cand_sub) == os.path.abspath(save_folder):
+                continue
+            found = self.find_existing_episode_file(cand_sub, ep_num)
+            if found:
+                return True, os.path.basename(found), s_dir, True
+            # Revisar subcarpetas con nombre equivalente (ej. Episodios vs Temporada 1)
+            try:
+                for entry in os.listdir(fran_path):
+                    sub_full = os.path.join(fran_path, entry)
+                    if os.path.isdir(sub_full) and self._clean_string(entry) == norm_sub:
+                        found2 = self.find_existing_episode_file(sub_full, ep_num)
+                        if found2:
+                            return True, os.path.basename(found2), s_dir, True
+            except OSError:
+                pass
+
+        # 3. Memorias/discos vinculados desconectados (índice persistente)
+        idx_map = self.memory.get("storage_index", {})
+        allowed_keys = {self._norm_storage_key(d) for d in all_dirs}
+        for s_key, snap in idx_map.items():
+            if s_key not in allowed_keys:
+                continue
+            snap_path = snap.get("path", "")
+            if snap_path and os.path.isdir(snap_path):
+                # Ya fue verificado en vivo arriba; si se borró manualmente, confiar en el disco conectado
+                continue
+            for f_norm, f_data in snap.get("franchises", {}).items():
+                if f_norm == norm_fran or SequenceMatcher(None, norm_fran, f_norm).ratio() >= 0.88:
+                    for sf_name, ep_list in f_data.get("subfolders", {}).items():
+                        if self._clean_string(sf_name) == norm_sub and ep_num in ep_list:
+                            return True, f"Cap {ep_num:02d} [Memoria desconectada]", snap_path, False
+
+        return False, None, None, False
 
     def find_existing_episode_file(self, target_folder, ep_num):
         """
@@ -863,8 +1265,8 @@ class AnimeOrganizerAgent:
             pass
         return None
 
-    def register_downloaded_episode(self, franchise_name, subfolder, ep_num, filepath, slug="", genre=""):
-        """Registra un capítulo recién descargado y su género en la memoria del agente."""
+    def register_downloaded_episode(self, franchise_name, subfolder, ep_num, filepath, slug="", genre="", storage_root=None):
+        """Registra un capítulo recién descargado, su género y su dispositivo en la memoria del agente."""
         norm_key = self._clean_string(franchise_name)
         if not norm_key:
             return
@@ -889,6 +1291,43 @@ class AnimeOrganizerAgent:
         fhash = self.compute_fast_file_hash(filepath)
         if fhash:
             self.memory["file_hashes"][fhash] = filepath
+
+        # Actualizar también el índice multi-dispositivo para proteger contra duplicados al desconectar USBs
+        matched_root = storage_root
+        if not matched_root and filepath:
+            abs_fp = os.path.normcase(os.path.abspath(filepath))
+            for cand_root in self.get_all_storage_dirs():
+                norm_r = os.path.normcase(os.path.abspath(cand_root))
+                if abs_fp.startswith(norm_r + os.sep) or abs_fp == norm_r:
+                    matched_root = cand_root
+                    break
+
+        if matched_root:
+            s_key = self._norm_storage_key(matched_root)
+            idx_entry = self.memory.setdefault("storage_index", {}).setdefault(
+                s_key,
+                {
+                    "path": os.path.abspath(matched_root),
+                    "label": os.path.splitdrive(matched_root)[0] or os.path.basename(matched_root),
+                    "last_seen": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "franchises": {},
+                },
+            )
+            idx_entry["last_seen"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            f_snap = idx_entry["franchises"].setdefault(
+                norm_key,
+                {
+                    "canonical_name": franchise_name,
+                    "genre": fran_data["genre"],
+                    "episode_count": 0,
+                    "subfolders": {},
+                },
+            )
+            sf_eps = f_snap["subfolders"].setdefault(subfolder, [])
+            if ep_num not in sf_eps:
+                sf_eps.append(ep_num)
+                sf_eps.sort()
+            f_snap["episode_count"] = sum(len(v) for v in f_snap["subfolders"].values())
 
         self.save_memory()
 
@@ -1126,11 +1565,71 @@ class AnimeOrganizerAgent:
     # =========================================================================
     # INVENTARIO AL INICIO Y DETECCIÓN DE CAPÍTULOS PENDIENTES / INCOMPLETOS
     # =========================================================================
-    def get_library_inventory(self, dest_dir):
+    def get_library_inventory(self, dest_dir, include_linked=False):
         """
-        Escanea rápidamente la carpeta de destino y devuelve el inventario exacto
-        de animes (franquicias), sus géneros, sus temporadas/subcarpetas y la lista
-        de capítulos (.mp4) ya descargados en cada una.
+        Escanea la carpeta de destino (y opcionalmente todos los dispositivos de almacenamiento
+        vinculados que estén conectados) y devuelve el inventario unificado de series y episodios.
+        """
+        if not include_linked:
+            return self._scan_single_storage_inventory(dest_dir)
+
+        storage_dirs = [d for d in self.get_all_storage_dirs(dest_dir) if d and os.path.isdir(d)]
+        if not storage_dirs:
+            return {"total_animes": 0, "total_episodes": 0, "animes": []}
+        if len(storage_dirs) == 1:
+            return self._scan_single_storage_inventory(storage_dirs[0])
+
+        merged_map = {}
+        for s_dir in storage_dirs:
+            single_inv = self._scan_single_storage_inventory(s_dir)
+            drive_lbl = os.path.splitdrive(s_dir)[0] or os.path.basename(s_dir)
+            for a_info in single_inv["animes"]:
+                norm_fran = self._clean_string(a_info["canonical_franchise"])
+                if norm_fran not in merged_map:
+                    entry = dict(a_info)
+                    entry["storage_roots"] = [drive_lbl]
+                    entry["subfolders"] = {
+                        sf: {
+                            "path": d["path"],
+                            "episodes": set(d["episodes"]),
+                            "episode_files": dict(d["episode_files"]),
+                            "sample_title": d["sample_title"],
+                        }
+                        for sf, d in a_info["subfolders"].items()
+                    }
+                    merged_map[norm_fran] = entry
+                else:
+                    entry = merged_map[norm_fran]
+                    if drive_lbl not in entry["storage_roots"]:
+                        entry["storage_roots"].append(drive_lbl)
+                    for sf, d in a_info["subfolders"].items():
+                        target_sf = entry["subfolders"].setdefault(sf, {
+                            "path": d["path"],
+                            "episodes": set(),
+                            "episode_files": {},
+                            "sample_title": d["sample_title"],
+                        })
+                        target_sf["episodes"].update(d["episodes"])
+                        for ep_n, ep_p in d["episode_files"].items():
+                            target_sf["episode_files"].setdefault(ep_n, ep_p)
+
+        inventory = {"total_animes": 0, "total_episodes": 0, "animes": []}
+        for _, f_entry in sorted(merged_map.items(), key=lambda x: x[1]["franchise"].lower()):
+            total_f_eps = 0
+            for sf_name, sf_data in f_entry["subfolders"].items():
+                sorted_eps = sorted(sf_data["episodes"])
+                sf_data["episodes"] = sorted_eps
+                total_f_eps += len(sorted_eps)
+            f_entry["episode_count"] = total_f_eps
+            inventory["total_episodes"] += total_f_eps
+            inventory["animes"].append(f_entry)
+        inventory["total_animes"] = len(inventory["animes"])
+        return inventory
+
+    def _scan_single_storage_inventory(self, dest_dir):
+        """
+        Escanea rápidamente una carpeta de destino específica y devuelve el inventario exacto
+        de series (franquicias), sus géneros, sus temporadas/subcarpetas y sus capítulos (.mp4).
         """
         inventory = {
             "total_animes": 0,
@@ -1254,7 +1753,7 @@ class AnimeOrganizerAgent:
             if log_callback:
                 log_callback(msg)
 
-        inventory = self.get_library_inventory(dest_dir)
+        inventory = self.get_library_inventory(dest_dir, include_linked=True)
         pending_items = []
 
         if inventory["total_animes"] == 0:

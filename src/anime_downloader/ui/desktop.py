@@ -167,6 +167,7 @@ class AnimeDownloaderApp:
         self.var_auto_check_missing = tk.BooleanVar(value=bool(user_cfg.get("auto_check_missing", True)))
         self.var_separate_by_genre = tk.BooleanVar(value=bool(user_cfg.get("separate_by_genre", True)))
         self.var_strict_mp4_security = tk.BooleanVar(value=bool(user_cfg.get("strict_mp4_security", True)))
+        self.var_auto_switch_storage = tk.BooleanVar(value=bool(user_cfg.get("auto_switch_storage", True)))
         self.var_max_video_gb = tk.StringVar(value=str(user_cfg.get("max_video_gb", 4)))
         self.var_min_free_disk_mb = tk.StringVar(value=str(user_cfg.get("min_free_disk_mb", 256)))
 
@@ -242,9 +243,11 @@ class AnimeDownloaderApp:
 
     def _startup_inventory_only(self):
         dest = self.folder_var.get().strip() or self.destination_dir
-        inv = self.agent.get_library_inventory(dest)
+        self.agent.index_all_linked_storages(primary_dir=dest)
+        inv = self.agent.get_library_inventory(dest, include_linked=True)
         self._refresh_agent_stats_ui(inv)
         self.refresh_library_tab(inv)
+        self._refresh_storage_summary_label()
 
     def apply_language(self, lang_code, save=True, notify=True):
         """Cambia el idioma de toda la interfaz de escritorio en vivo sin reiniciar."""
@@ -1294,25 +1297,25 @@ class AnimeDownloaderApp:
         outer = tk.Frame(parent, bg=self.card_border, padx=1, pady=1)
         outer.pack(fill=tk.BOTH, expand=True)
 
-        card = ttk.Frame(outer, style="Card.TFrame", padding=10)
+        card = ttk.Frame(outer, style="Card.TFrame", padding=(10, 6))
         card.pack(fill=tk.BOTH, expand=True)
 
         self._bind_i18n(
             ttk.Label(card, text=self._t("settings_title"), style="Header.TLabel"),
             "settings_title",
-        ).pack(anchor="w", pady=(0, 6))
+        ).pack(anchor="w", pady=(0, 4))
 
         # --- SECCIÓN 1: IDIOMA Y APARIENCIA ---
-        sec1 = ttk.Frame(card, style="Inner.TFrame", padding=8)
-        sec1.pack(fill=tk.X, pady=(0, 6))
+        sec1 = ttk.Frame(card, style="Inner.TFrame", padding=(7, 4))
+        sec1.pack(fill=tk.X, pady=(0, 4))
 
         self._bind_i18n(
             ttk.Label(sec1, text=self._t("sec_lang_theme"), style="Inner.TLabel", font=("Segoe UI", 9, "bold")),
             "sec_lang_theme",
-        ).pack(anchor="w", pady=(0, 4))
+        ).pack(anchor="w", pady=(0, 2))
 
         lang_row = ttk.Frame(sec1, style="Inner.TFrame")
-        lang_row.pack(fill=tk.X, pady=(0, 4))
+        lang_row.pack(fill=tk.X, pady=(0, 3))
 
         self._bind_i18n(
             ttk.Label(lang_row, text=self._t("lbl_language"), style="Inner.TLabel"),
@@ -1366,16 +1369,16 @@ class AnimeDownloaderApp:
         ).pack(side=tk.LEFT)
 
         # --- SECCIÓN 2: DESCARGAS Y AUTOMATIZACIÓN ---
-        sec2 = ttk.Frame(card, style="Inner.TFrame", padding=8)
-        sec2.pack(fill=tk.X, pady=(0, 6))
+        sec2 = ttk.Frame(card, style="Inner.TFrame", padding=(7, 4))
+        sec2.pack(fill=tk.X, pady=(0, 4))
 
         self._bind_i18n(
             ttk.Label(sec2, text=self._t("sec_downloads"), style="Inner.TLabel", font=("Segoe UI", 9, "bold")),
             "sec_downloads",
-        ).pack(anchor="w", pady=(0, 4))
+        ).pack(anchor="w", pady=(0, 2))
 
         par_row = ttk.Frame(sec2, style="Inner.TFrame")
-        par_row.pack(fill=tk.X, pady=(0, 3))
+        par_row.pack(fill=tk.X, pady=(0, 2))
 
         self._bind_i18n(
             ttk.Label(par_row, text=self._t("lbl_cfg_parallel"), style="Inner.TLabel"),
@@ -1416,14 +1419,14 @@ class AnimeDownloaderApp:
             "chk_cfg_sep_genre",
         ).pack(anchor="w")
 
-        # --- SECCIÓN 3: SEGURIDAD Y ALMACENAMIENTO ---
-        sec3 = ttk.Frame(card, style="Inner.TFrame", padding=8)
-        sec3.pack(fill=tk.X, pady=(0, 6))
+        # --- SECCIÓN 3: SEGURIDAD Y ALMACENAMIENTO MULTI-DISCO ---
+        sec3 = ttk.Frame(card, style="Inner.TFrame", padding=(7, 4))
+        sec3.pack(fill=tk.X, pady=(0, 4))
 
         self._bind_i18n(
             ttk.Label(sec3, text=self._t("sec_security"), style="Inner.TLabel", font=("Segoe UI", 9, "bold")),
             "sec_security",
-        ).pack(anchor="w", pady=(0, 4))
+        ).pack(anchor="w", pady=(0, 2))
 
         self._bind_i18n(
             ttk.Checkbutton(
@@ -1431,10 +1434,18 @@ class AnimeDownloaderApp:
                 variable=self.var_strict_mp4_security, command=self._save_current_settings
             ),
             "chk_cfg_strict_mp4",
-        ).pack(anchor="w", pady=(0, 4))
+        ).pack(anchor="w", pady=(0, 1))
+
+        self._bind_i18n(
+            ttk.Checkbutton(
+                sec3, text=self._t("chk_auto_switch_storage"),
+                variable=self.var_auto_switch_storage, command=self._save_current_settings
+            ),
+            "chk_auto_switch_storage",
+        ).pack(anchor="w", pady=(0, 2))
 
         limits_row = ttk.Frame(sec3, style="Inner.TFrame")
-        limits_row.pack(fill=tk.X)
+        limits_row.pack(fill=tk.X, pady=(0, 3))
 
         self._bind_i18n(
             ttk.Label(limits_row, text=self._t("lbl_max_gb"), style="InnerSub.TLabel"),
@@ -1461,6 +1472,23 @@ class AnimeDownloaderApp:
             relief="flat", highlightthickness=1, highlightbackground=self.card_border,
         )
         self.spin_min_disk.pack(side=tk.LEFT, ipady=1)
+
+        storage_row = ttk.Frame(sec3, style="Inner.TFrame")
+        storage_row.pack(fill=tk.X)
+
+        self.lbl_storage_summary = ttk.Label(
+            storage_row, text="", style="InnerSub.TLabel"
+        )
+        self.lbl_storage_summary.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        self._bind_i18n(
+            ttk.Button(
+                storage_row, text=self._t("btn_manage_storage"), width=16,
+                style="TButton", command=self.open_storage_manager_dialog
+            ),
+            "btn_manage_storage",
+        ).pack(side=tk.RIGHT)
+        self._refresh_storage_summary_label()
 
         # --- BOTONES DE ACCIÓN ---
         btns_row = ttk.Frame(card, style="Card.TFrame")
@@ -1646,6 +1674,7 @@ class AnimeDownloaderApp:
             auto_check_missing=self.var_auto_check_missing.get(),
             separate_by_genre=self.var_separate_by_genre.get(),
             strict_mp4_security=self.var_strict_mp4_security.get(),
+            auto_switch_storage=self.var_auto_switch_storage.get(),
             max_video_gb=max_gb,
             min_free_disk_mb=min_mb,
         )
@@ -1683,6 +1712,7 @@ class AnimeDownloaderApp:
         self.var_auto_check_missing.set(defaults["auto_check_missing"])
         self.var_separate_by_genre.set(defaults["separate_by_genre"])
         self.var_strict_mp4_security.set(defaults["strict_mp4_security"])
+        self.var_auto_switch_storage.set(defaults["auto_switch_storage"])
         self.var_max_video_gb.set(str(defaults["max_video_gb"]))
         self.var_min_free_disk_mb.set(str(defaults["min_free_disk_mb"]))
 
@@ -1698,8 +1728,206 @@ class AnimeDownloaderApp:
         self.apply_theme(defaults["theme"], custom_accent=None, save=False, notify=False)
         self.apply_language(defaults["language"], save=False, notify=False)
         self._save_current_settings()
+        self._refresh_storage_summary_label()
         self.log("↺ [Ajustes] Configuración restablecida a valores predeterminados.")
         self.show_toast(self._t("toast_settings_reset"), level="info")
+
+    def _refresh_storage_summary_label(self):
+        if not hasattr(self, "lbl_storage_summary"):
+            return
+        dest = self.folder_var.get().strip() or self.destination_dir
+        devices = self.agent.get_storage_devices_status(primary_dir=dest)
+        extra_cnt = max(0, len(devices) - 1)
+        online_cnt = sum(1 for d in devices if d["connected"])
+        offline_cnt = len(devices) - online_cnt
+        off_note = f" ({offline_cnt} offline)" if offline_cnt else ""
+        self.lbl_storage_summary.config(
+            text=f"💾 {len(devices)} disco(s) ({extra_cnt} extra{off_note}) • Anti-duplicados"
+        )
+
+    def open_storage_manager_dialog(self):
+        """Abre el gestor visual de memorias USB y discos vinculados para descargas sin duplicados."""
+        win = tk.Toplevel(self.root)
+        win.title(self._t("storage_modal_title"))
+        win.configure(bg=self.bg_color)
+        win.geometry("690x490")
+        win.minsize(620, 440)
+        win.transient(self.root)
+        win.grab_set()
+
+        container = ttk.Frame(win, padding=12)
+        container.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(container, text=self._t("storage_modal_title"), style="Header.TLabel").pack(anchor="w", pady=(0, 6))
+
+        # --- SECCIÓN 1: DISPOSITIVOS VINCULADOS ---
+        ttk.Label(container, text=self._t("storage_linked_hdr"), style="CardSub.TLabel").pack(anchor="w", pady=(0, 3))
+
+        linked_frame = ttk.Frame(container)
+        linked_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 6))
+
+        lb_linked = tk.Listbox(
+            linked_frame, font=("Consolas", 9), height=6,
+            bg=self.bg_base, fg=self.fg_color,
+            selectbackground=self.accent_color, selectforeground=self.accent_fg,
+            activestyle="none", relief="flat", highlightthickness=1, highlightbackground=self.card_border
+        )
+        lb_linked.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sc_linked = ttk.Scrollbar(linked_frame, orient="vertical", command=lb_linked.yview)
+        sc_linked.pack(side=tk.RIGHT, fill=tk.Y)
+        lb_linked.config(yscrollcommand=sc_linked.set)
+
+        state = {"devices": [], "drives": []}
+
+        def _reload_lists():
+            dest = self.folder_var.get().strip() or self.destination_dir
+            state["devices"] = self.agent.get_storage_devices_status(primary_dir=dest)
+            lb_linked.delete(0, tk.END)
+            for dev in state["devices"]:
+                role = "⭐ ACTIVO   " if dev["is_primary"] else "💾 VINCULADO"
+                conn = "🟢 Conectado" if dev["connected"] else "⚪ Desconectado (Indexado)"
+                space = f"{dev['free_gb']:.1f}/{dev['total_gb']:.1f} GB libres" if dev["free_gb"] is not None else "Offline"
+                lb_linked.insert(
+                    tk.END,
+                    f" [{role}] {conn} | {dev['path']} | {space} | {dev['franchises_count']} series ({dev['episodes_count']} caps)"
+                )
+
+            state["drives"] = self.agent.detect_system_drives()
+            lb_drives.delete(0, tk.END)
+            for drv in state["drives"]:
+                icon = "🔌 [USB]" if drv["is_removable"] else "🖴 [DISCO]"
+                lb_drives.insert(
+                    tk.END,
+                    f" {icon} {drv['root']} ({drv['label']}) — {drv['drive_type']} — {drv['free_gb']:.1f} / {drv['total_gb']:.1f} GB libres"
+                )
+            self._refresh_storage_summary_label()
+
+        def _link_folder():
+            chosen = filedialog.askdirectory(
+                title="Selecciona una memoria USB, disco externo o carpeta para vincular",
+                parent=win,
+            )
+            if not chosen:
+                return
+            try:
+                safe_p = self.agent.add_linked_storage_dir(chosen, log_callback=self.log)
+            except SecurityError as exc:
+                messagebox.showerror("🛡️ Carpeta no permitida", str(exc), parent=win)
+                return
+            _reload_lists()
+            self._refresh_agent_stats_ui()
+            self.refresh_library_tab()
+            self.log(f"💾 [Multi-Disco] Dispositivo vinculado: {safe_p}")
+            self.show_toast(self._t("toast_storage_linked"), level="success")
+
+        def _set_active():
+            sel = lb_linked.curselection()
+            if not sel or sel[0] >= len(state["devices"]):
+                return
+            dev = state["devices"][sel[0]]
+            if not dev["connected"]:
+                messagebox.showwarning(
+                    "Dispositivo desconectado",
+                    f"Conecta primero '{dev['path']}' para usarlo como destino activo de descarga.",
+                    parent=win,
+                )
+                return
+            prev_dest = self.folder_var.get().strip() or self.destination_dir
+            if os.path.normcase(os.path.abspath(prev_dest)) != os.path.normcase(os.path.abspath(dev["path"])):
+                try:
+                    self.agent.add_linked_storage_dir(prev_dest, log_callback=self.log)
+                except SecurityError:
+                    pass
+            self.destination_dir = dev["path"]
+            self.folder_var.set(self.destination_dir)
+            self._save_current_settings()
+            _reload_lists()
+            self._refresh_agent_stats_ui()
+            self.refresh_library_tab()
+            self.log(f"⭐ [Multi-Disco] Nuevo destino activo: {self.destination_dir} (anterior sigue vinculado sin duplicados)")
+            self.show_toast(self._t("toast_storage_active"), level="success")
+
+        def _unlink():
+            sel = lb_linked.curselection()
+            if not sel or sel[0] >= len(state["devices"]):
+                return
+            dev = state["devices"][sel[0]]
+            if dev["is_primary"]:
+                messagebox.showinfo(
+                    "Destino Activo",
+                    "No puedes desvincular la carpeta destino activa. Cambia primero el destino activo a otro dispositivo.",
+                    parent=win,
+                )
+                return
+            self.agent.remove_linked_storage_dir(dev["path"])
+            _reload_lists()
+            self._refresh_agent_stats_ui()
+            self.refresh_library_tab()
+            self.log(f"🗑 [Multi-Disco] Dispositivo desvinculado: {dev['path']}")
+            self.show_toast(self._t("toast_storage_unlinked"), level="info")
+
+        def _scan_all():
+            dest = self.folder_var.get().strip() or self.destination_dir
+            summary = self.agent.index_all_linked_storages(primary_dir=dest, log_callback=self.log)
+            _reload_lists()
+            self._refresh_agent_stats_ui()
+            self.refresh_library_tab()
+            self.log(
+                f"🔄 [Multi-Disco] Sincronización completa: {summary['connected']} conectado(s), "
+                f"{summary['offline']} offline, {summary['total_franchises']} serie(s) y {summary['total_episodes']} cap(s) protegidos contra duplicados."
+            )
+            self.show_toast(self._t("toast_storage_synced"), level="success")
+
+        def _link_detected_drive():
+            sel = lb_drives.curselection()
+            if not sel or sel[0] >= len(state["drives"]):
+                return
+            drv = state["drives"][sel[0]]
+            target_dir = os.path.join(drv["root"], "Series_Descargas")
+            try:
+                safe_p = self.agent.add_linked_storage_dir(target_dir, log_callback=self.log)
+            except SecurityError as exc:
+                messagebox.showerror("🛡️ Ruta no permitida", str(exc), parent=win)
+                return
+            _reload_lists()
+            self._refresh_agent_stats_ui()
+            self.refresh_library_tab()
+            self.log(f"🔗 [Multi-Disco] Unidad '{drv['root']}' vinculada en: {safe_p}")
+            self.show_toast(self._t("toast_storage_linked"), level="success")
+
+        linked_btns = ttk.Frame(container)
+        linked_btns.pack(fill=tk.X, pady=(0, 10))
+
+        ttk.Button(linked_btns, text=self._t("btn_link_folder"), style="Action.TButton", command=_link_folder).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(linked_btns, text=self._t("btn_set_active_storage"), style="TButton", command=_set_active).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(linked_btns, text=self._t("btn_scan_storages"), style="Secondary.TButton", command=_scan_all).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(linked_btns, text=self._t("btn_unlink_storage"), style="Stop.TButton", command=_unlink).pack(side=tk.RIGHT)
+
+        # --- SECCIÓN 2: UNIDADES / MEMORIAS USB DETECTADAS ---
+        ttk.Label(container, text=self._t("storage_detected_hdr"), style="CardSub.TLabel").pack(anchor="w", pady=(0, 3))
+
+        drives_frame = ttk.Frame(container)
+        drives_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 6))
+
+        lb_drives = tk.Listbox(
+            drives_frame, font=("Consolas", 9), height=5,
+            bg=self.bg_base, fg=self.fg_color,
+            selectbackground=self.accent_color, selectforeground=self.accent_fg,
+            activestyle="none", relief="flat", highlightthickness=1, highlightbackground=self.card_border
+        )
+        lb_drives.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sc_drives = ttk.Scrollbar(drives_frame, orient="vertical", command=lb_drives.yview)
+        sc_drives.pack(side=tk.RIGHT, fill=tk.Y)
+        lb_drives.config(yscrollcommand=sc_drives.set)
+
+        drives_btns = ttk.Frame(container)
+        drives_btns.pack(fill=tk.X)
+
+        ttk.Button(drives_btns, text=self._t("btn_link_drive"), style="Action.TButton", command=_link_detected_drive).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(drives_btns, text=self._t("btn_detect_drives"), style="Secondary.TButton", command=_reload_lists).pack(side=tk.LEFT)
+        ttk.Button(drives_btns, text="✕", width=4, style="Secondary.TButton", command=win.destroy).pack(side=tk.RIGHT)
+
+        _reload_lists()
 
     def clear_watched_from_settings(self, confirm=True):
         """Limpia el historial de capítulos marcados como vistos."""
@@ -1715,9 +1943,9 @@ class AnimeDownloaderApp:
         self.show_toast(self._t("toast_watched_cleared"), level="info")
 
     def refresh_library_tab(self, inventory=None):
-        """Actualiza la pestaña '📺 Mi Biblioteca' con todos los animes y capítulos descargados."""
+        """Actualiza la pestaña '📺 Mi Biblioteca' con todas las series descargadas en todos los discos conectados."""
         dest = self.folder_var.get().strip() or self.destination_dir
-        inv = inventory or self.agent.get_library_inventory(dest)
+        inv = inventory or self.agent.get_library_inventory(dest, include_linked=True)
         self.library_animes = inv["animes"]
         self._apply_library_filter()
 
@@ -1752,9 +1980,13 @@ class AnimeDownloaderApp:
                 for ep_n in sf_data["episodes"]:
                     if self.agent.is_episode_watched(fran, sf_name, ep_n):
                         watched_cnt += 1
+            storage_tag = ""
+            s_roots = a_info.get("storage_roots")
+            if s_roots and len(self.agent.get_linked_storage_dirs()) > 0:
+                storage_tag = f" [{'+'.join(s_roots)}]"
             self.listbox_lib_series.insert(
                 tk.END,
-                f" [{a_info['genre']}] {a_info['franchise']} — {total_eps} cap(s) [👁 {watched_cnt}/{total_eps}]"
+                f" [{a_info['genre']}]{storage_tag} {a_info['franchise']} — {total_eps} cap(s) [👁 {watched_cnt}/{total_eps}]"
             )
 
     def on_select_library_series(self, event=None):
@@ -1849,7 +2081,9 @@ class AnimeDownloaderApp:
     # =========================================================================
     def run_startup_inspection(self, prompt_user=False, show_if_complete=False):
         dest = self.folder_var.get().strip() or self.destination_dir
-        inv = self.agent.get_library_inventory(dest)
+        self.agent.index_all_linked_storages(primary_dir=dest)
+        self._refresh_storage_summary_label()
+        inv = self.agent.get_library_inventory(dest, include_linked=True)
         total_animes = inv["total_animes"]
         total_eps = inv["total_episodes"]
 
@@ -2124,13 +2358,15 @@ class AnimeDownloaderApp:
     # =========================================================================
     def _refresh_agent_stats_ui(self, inventory=None):
         dest = self.folder_var.get().strip() or self.destination_dir
-        inv = inventory or self.agent.get_library_inventory(dest)
+        inv = inventory or self.agent.get_library_inventory(dest, include_linked=True)
         stats = self.agent.memory.get("stats", {})
         dups_prev = stats.get("duplicates_prevented", 0) + stats.get("duplicates_removed", 0)
         organized = stats.get("files_organized", 0)
+        linked_cnt = len(self.agent.get_linked_storage_dirs())
+        disc_badge = f" • 💾 {linked_cnt + 1}" if linked_cnt > 0 else ""
 
         self.lbl_folder_count_badge.config(
-            text=f"📚 {inv['total_animes']} Animes • {inv['total_episodes']} Caps"
+            text=f"📚 {inv['total_animes']} Series • {inv['total_episodes']} Caps{disc_badge}"
         )
         self.lbl_agent_stats.config(
             text=(
@@ -2539,6 +2775,16 @@ class AnimeDownloaderApp:
             raw_franchise_name = base_anime['title']
             effective_genre_hint = folder_category if is_archive_cat else genre_name
             sep_genre = self.var_separate_by_genre.get()
+
+            # Auto-cambiar a otro disco/memoria vinculado si el actual se llenó o desconectó
+            active_dest, switched = self.agent.resolve_best_destination_dir(dest_dir)
+            if switched:
+                dest_dir = active_dest
+                os.makedirs(dest_dir, exist_ok=True)
+                self.destination_dir = dest_dir
+                self.root.after(0, lambda d=dest_dir: self.folder_var.set(d))
+                self.log(f"💾 [Multi-Disco] Espacio bajo en disco anterior; cambiando automáticamente a: {dest_dir}")
+
             franchise_dir, canonical_franchise, assigned_genre = self.agent.resolve_franchise_directory(
                 raw_franchise_name, dest_dir, genre_hint=effective_genre_hint, separate_by_genre=sep_genre
             )
@@ -2601,7 +2847,8 @@ class AnimeDownloaderApp:
 
                 self._download_episode_list(
                     f_item, episodes, target_folder, canonical_franchise,
-                    subfolder_name, genre_name=assigned_genre, session_id=session_id
+                    subfolder_name, genre_name=assigned_genre, session_id=session_id,
+                    storage_root=dest_dir
                 )
 
         if not is_cancelled() and skip_existing and not is_archive_cat:
@@ -2639,8 +2886,13 @@ class AnimeDownloaderApp:
 
         dest_dir = self.folder_var.get().strip() or self.destination_dir
         for item in results:
-            exists, _, ep_cnt = self.agent.is_anime_already_downloaded(item['title'], dest_dir)
-            tag_exists = f" [✓ En carpeta: {ep_cnt} caps]" if exists else ""
+            exists, _, _, ep_cnt, s_root, is_on = self.agent.find_existing_franchise_anywhere(item['title'], dest_dir)
+            if exists:
+                drv_tag = os.path.splitdrive(s_root)[0] if s_root else ""
+                loc_tag = f" ({drv_tag}{'' if is_on else ' Offline'})" if drv_tag and len(self.agent.get_linked_storage_dirs()) > 0 else ""
+                tag_exists = f" [✓ Ya descargada{loc_tag}: {ep_cnt} caps]"
+            else:
+                tag_exists = ""
             self.listbox_search.insert(tk.END, f" [{item.get('source', 'Web')}]  {item['title']}{tag_exists}")
 
         self.lbl_selected_title.config(text=f"✔ {len(results)} resultado(s). Haz clic en uno de la lista.")
@@ -2759,6 +3011,15 @@ class AnimeDownloaderApp:
             else (anime_item.get('genre') or next((x.get('genre') for x in franchise_items if x.get('genre')), None))
         )
 
+        # Auto-cambiar a otro disco/memoria vinculado si el actual se llenó o desconectó
+        active_dest, switched = self.agent.resolve_best_destination_dir(dest_dir)
+        if switched:
+            dest_dir = active_dest
+            os.makedirs(dest_dir, exist_ok=True)
+            self.destination_dir = dest_dir
+            self.root.after(0, lambda d=dest_dir: self.folder_var.set(d))
+            self.log(f"💾 [Multi-Disco] Espacio bajo en disco anterior; cambiando automáticamente a: {dest_dir}")
+
         franchise_dir, canonical_franchise, assigned_genre = self.agent.resolve_franchise_directory(
             anime_title, dest_dir, genre_hint=web_genre_hint, separate_by_genre=self.var_separate_by_genre.get()
         )
@@ -2791,7 +3052,7 @@ class AnimeDownloaderApp:
                 self.log(f"📂 {t} ➔ {assigned_genre}/{safe_franchise}/{subfolder}/ ({len(eps)} caps)")
                 self._download_episode_list(
                     f_item, eps, save_folder, canonical_franchise, subfolder,
-                    genre_name=assigned_genre, session_id=session_id
+                    genre_name=assigned_genre, session_id=session_id, storage_root=dest_dir
                 )
         else:
             subfolder = (
@@ -2804,7 +3065,7 @@ class AnimeDownloaderApp:
             self.log(f"📂 Guardando en: {assigned_genre}/{safe_franchise}/{subfolder}/")
             self._download_episode_list(
                 anime_item, episodes_to_download, save_folder, canonical_franchise,
-                subfolder, genre_name=assigned_genre, session_id=session_id
+                subfolder, genre_name=assigned_genre, session_id=session_id, storage_root=dest_dir
             )
 
         if not is_cancelled():
@@ -2812,11 +3073,12 @@ class AnimeDownloaderApp:
 
     def _download_episode_list(
         self, anime_item, episodes, save_folder, canonical_franchise,
-        subfolder, genre_name="", session_id=None
+        subfolder, genre_name="", session_id=None, storage_root=None
     ):
         """
         Descarga una lista de episodios soportando ejecución paralela multi-hilo
-        (1 a 4 capítulos simultáneos), velocímetro en vivo, ETA y respaldo yt-dlp.
+        (1 a 4 capítulos simultáneos), anti-duplicados multi-dispositivo (online y offline),
+        velocímetro en vivo, ETA y respaldo yt-dlp.
         """
         def is_cancelled():
             return self.stop_requested or (session_id is not None and self.download_session_id != session_id)
@@ -2824,16 +3086,25 @@ class AnimeDownloaderApp:
         title = anime_item['title']
         safe_title = sanitize_filename(title)
         parallel_workers = self._get_parallel_workers()
+        active_root = storage_root or self.folder_var.get().strip() or self.destination_dir
 
-        # Filtrar primero capítulos ya existentes
+        # Filtrar primero capítulos ya existentes en el disco activo o en cualquier memoria/disco vinculado
         to_process = []
         for ep_num in episodes:
             if is_cancelled():
                 return
-            existing_ep_file = self.agent.find_existing_episode_file(save_folder, ep_num)
-            if existing_ep_file:
+            exists_any, detail_lbl, found_root, is_on = self.agent.find_existing_episode_anywhere(
+                canonical_franchise, subfolder, ep_num, save_folder, primary_dir=active_root
+            )
+            if exists_any:
                 self.agent.record_duplicate_prevented()
-                self.log(f"   🤖 [Agente] Cap {ep_num:02d} ya existe ({os.path.basename(existing_ep_file)}). Omitido.")
+                if found_root and os.path.normcase(os.path.abspath(found_root)) != os.path.normcase(os.path.abspath(active_root)):
+                    status_tag = "conectado" if is_on else "desconectado/indexado"
+                    self.log(
+                        f"   🤖 [Agente Multi-Disco] Cap {ep_num:02d} ya existe en '{found_root}' ({status_tag}). Omitido sin repetir."
+                    )
+                else:
+                    self.log(f"   🤖 [Agente] Cap {ep_num:02d} ya existe ({detail_lbl}). Omitido.")
             else:
                 to_process.append(ep_num)
 
@@ -2900,7 +3171,7 @@ class AnimeDownloaderApp:
                             )
 
                 handler = ProgressHandler(self, task_key, server_name, session_id)
-                base_root = self.folder_var.get().strip() or self.destination_dir
+                base_root = active_root
                 ok = download_file(
                     direct_url, dest_file, custom_headers=req_headers,
                     progress=handler, task_id=1, should_stop=is_cancelled,
@@ -2920,7 +3191,8 @@ class AnimeDownloaderApp:
                     self._complete_task_bar(task_key, success=True, session_id=session_id)
                     self.agent.register_downloaded_episode(
                         canonical_franchise, subfolder, ep_num, dest_file,
-                        slug=anime_item.get("slug", ""), genre=genre_name
+                        slug=anime_item.get("slug", ""), genre=genre_name,
+                        storage_root=base_root
                     )
                     self.root.after(0, self._refresh_agent_stats_ui)
                     self.log(f"   ✔ [Verificado por Agente IA] Guardado desde {server_name}: {filename}")
