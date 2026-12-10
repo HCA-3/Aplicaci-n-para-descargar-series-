@@ -19,6 +19,20 @@ cover.jpg
 # Memoria y configuración local del usuario
 agent_memory.json
 
+# Credenciales, secretos, certificados, cookies y registros sensibles (nunca subir a Git)
+.env
+.env.*
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+cookies*.txt
+*secret*
+*credential*
+*.log
+security_audit*
+
 # Archivos de sistema / IDE
 .DS_Store
 Thumbs.db
